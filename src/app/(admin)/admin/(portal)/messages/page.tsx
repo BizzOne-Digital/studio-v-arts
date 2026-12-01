@@ -3,7 +3,8 @@ import { Badge, Empty, Title } from "@/components/admin/server-ui";
 import { col } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { fmtDateTime } from "@/lib/time";
-import { setMessageStatus } from "../actions";
+import { ReplyBox } from "@/components/admin/ReplyBox";
+import { replyToMessage, setMessageStatus } from "../actions";
 
 export const metadata = { title: "Messages" };
 
@@ -22,7 +23,9 @@ export default async function Messages() {
               </div>
               <p className="mt-1 text-sm"><a className="underline" href={`mailto:${m.email}`}>{m.email}</a>{m.phone ? <> · <a className="underline" href={`tel:${m.phone}`}>{m.phone}</a></> : null}{m.subject ? <> · {m.subject}</> : null}</p>
               <p className="mt-3 whitespace-pre-line">{m.message}</p>
-              <div className="mt-4 flex gap-2">
+              {m.replied_at ? <p className="mt-3 text-xs font-medium text-[#1d6b3a]">Replied {fmtDateTime(m.replied_at, s.booking.timezone)}</p> : null}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <ReplyBox action={replyToMessage.bind(null, m.id)} to={m.email} subject={`Re: ${m.subject || "your message"}`} />
                 {m.status !== "read" ? <ActionButton action={setMessageStatus.bind(null, m.id, "read")}>Mark read</ActionButton> : <ActionButton action={setMessageStatus.bind(null, m.id, "new")}>Mark unread</ActionButton>}
                 {m.status !== "archived" ? <ActionButton action={setMessageStatus.bind(null, m.id, "archived")}>Archive</ActionButton> : null}
               </div>

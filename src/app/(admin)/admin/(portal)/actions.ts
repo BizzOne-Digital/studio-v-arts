@@ -7,6 +7,7 @@ import { loadOffers, rescheduleRental, seatsLeft, sessionConflict, setBookingSta
 import { CATEGORY_KEYS, slugify } from "@/lib/format";
 import { cleanImageUrl, deleteUploadByUrl } from "@/lib/uploads";
 import { notifyStatus } from "@/lib/notify";
+import { sendMail } from "@/lib/mail";
 import { validateOffer } from "@/lib/pricing";
 import { getSettings, launchChecklist, saveSettings, type DayHours, type Settings } from "@/lib/settings";
 import { isDateStr, isTimeStr, minutesOf, zonedToUtc } from "@/lib/time";
@@ -410,6 +411,32 @@ export const setMessageStatus = guardBound(async (id: string, status: "new" | "r
   await upd("contact_messages", id, { status });
   return ok("Updated.");
 });
+
+/** Emails a reply to the person who wrote the contact message (Reply-To stays the studio inbox). */
+export async function replyToMessage(id: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  await assertAdmin();
+  try {
+    return await sendReply(id, fd);
+  } catch (e) {
+    console.error("reply failed", e);
+    return bad("Could not send the reply.");
+  }
+}
+
+async function sendReply(id: string, fd: FormData): Promise<FormState> {
+  const body = str(fd, "body");
+  const subjectIn = str(fd, "subject");
+  if (body.length < 2) return bad("Write a reply first.");
+  const m: any = await (await col("contact_messages")).findOne({ _id: id } as any);
+  if (!m?.email) return bad("Message not found.");
+  const subject = (subjectIn || `Re: ${m.subject || "your message"}`).slice(0, 200);
+  const text = `${body}\n\n--- Your original message ---\n${m.message}`;
+  const sent = await sendMail(m.email, subject, text);
+  if (!sent) return bad("Email could not be sent. Check the SMTP settings.");
+  await upd("contact_messages", id, { status: "read", replied_at: new Date(), last_reply: body });
+  revalidatePath("/admin/messages");
+  return ok(`Reply sent to ${m.email}.`);
+}
 
 /* ---------------- rooms ---------------- */
 export const saveRoom = guard(async (fd) => {
