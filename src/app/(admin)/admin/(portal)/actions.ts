@@ -228,7 +228,7 @@ export const changeStatus = guardBound(async (id: string, next: string) => {
   const r = await setBookingStatus(id, next);
   if (!r.ok) return bad(r.error);
   const sent = await notifyStatus(id, next).catch(() => false);
-  return ok(`Marked ${next}.${["confirmed", "cancelled", "declined"].includes(next) ? (sent ? " Customer emailed." : " No email sent (email not configured or failed).") : ""}`);
+  return ok(`Marked ${next}.${["confirmed", "cancelled", "declined", "released"].includes(next) ? (sent ? " Customer emailed." : " No email sent (email not configured or failed).") : ""}`);
 });
 
 export const saveBookingMeta = guard(async (fd) => {

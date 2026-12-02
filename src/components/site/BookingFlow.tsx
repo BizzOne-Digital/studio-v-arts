@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { quoteAction, submitClassBooking, submitRentalBooking, type BookingResult, type FieldErrors } from "@/app/(site)/actions";
 import { cn } from "@/lib/cn";
-import { money } from "@/lib/format";
+import { HOLD_NOTICE, money } from "@/lib/format";
 import { addDays, fmtDay, fmtRange, pad, weekdayOf } from "@/lib/time";
 
 export type SessionView = {
@@ -17,7 +17,7 @@ export type RoomView = {
   uses: string[]; image: string | null; imageAlt: string; description: string;
 };
 export type RentalRules = { minHours: number; maxHours: number; stepMin: number };
-type DaySlot = { start: string; end: string; state: "free" | "booked" | "past" };
+type DaySlot = { start: string; end: string; state: "free" | "held" | "booked" | "past" };
 type Quote = { ok: true; subtotalCents: number; taxCents: number; totalCents: number; taxLabel: string; label: string; hours: number } | { ok: false; error: string };
 type Pay = { interacEmail: string; instructions: string };
 
@@ -239,6 +239,7 @@ export function BookingFlow(p: {
           <div><dt className="eyebrow">Total</dt><dd className="display mt-1 text-3xl">{money(done.totalCents)}</dd></div>
         </dl>
         <div className="mt-8 max-w-2xl"><PayBox pay={p.pay} reference={done.reference} /></div>
+        {mode === "rental" ? <p className="mt-6 max-w-2xl rounded-2xl bg-champagne-soft/60 p-5 text-sm font-medium text-ink/90">{HOLD_NOTICE}</p> : null}
         <p className="mt-6 max-w-2xl text-ink/85">
           Your slot is held while the studio checks your payment. This is a booking request until the studio confirms it. Please keep your reference number.
           {done.emailed ? " We have emailed you the details." : done.emailConfigured ? " We could not send the confirmation email, so please save your reference." : " Email is not set up yet, so no email was sent. Please save your reference."}
@@ -341,7 +342,7 @@ export function BookingFlow(p: {
                   <p className="rounded-2xl bg-sand p-4 text-ink/80">{day.reason}</p>
                 ) : day ? (
                   <>
-                    <p className="mb-3 text-sm text-ink/65">{fmtDay(date)} &middot; times in {p.tz.replace("_", " ")} time. Tap your first hour, then your last hour. Booked hours are taken.</p>
+                    <p className="mb-3 text-sm text-ink/65">{fmtDay(date)} &middot; times in {p.tz.replace("_", " ")} time. Tap your first hour, then your last hour. Hours marked Booked are taken. Hours marked On hold are reserved for 24 hours while another customer pays, and become available again if payment is not received.</p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {day.slots.map((s, i) => {
                         const inSel = sel && i >= sel[0] && i <= sel[1];
@@ -353,7 +354,7 @@ export function BookingFlow(p: {
                               inSel ? "border-plum bg-plum text-white" : off ? "cursor-not-allowed border-plum/10 bg-sand/70 text-ink/35" : "border-plum/25 hover:bg-lilac")}
                           >
                             <span className={cn("block", s.state === "booked" && "line-through")}>{t12(s.start)}</span>
-                            <span className={cn("block text-xs font-normal", inSel ? "text-white/80" : "text-ink/50")}>{s.state === "booked" ? "Booked" : s.state === "past" ? "Unavailable" : `to ${t12(s.end)}`}</span>
+                            <span className={cn("block text-xs font-normal", inSel ? "text-white/80" : "text-ink/50")}>{s.state === "booked" ? "Booked" : s.state === "held" ? "On hold" : s.state === "past" ? "Unavailable" : `to ${t12(s.end)}`}</span>
                           </button>
                         );
                       })}
@@ -433,6 +434,7 @@ export function BookingFlow(p: {
               </div>
 
               <PayBox pay={p.pay} />
+              {mode === "rental" ? <div className="rounded-2xl border border-plum/25 bg-lilac/60 p-5 text-sm"><p className="font-semibold text-plum">24-hour hold</p><p className="mt-1">{HOLD_NOTICE}</p></div> : null}
               <div className="rounded-2xl bg-champagne-soft/50 p-5 text-sm">
                 <p className="font-semibold text-plum">This is a booking request.</p>
                 <p className="mt-1">Your slot is held and shown as Pending until the studio confirms your Interac e-transfer. You will get a confirmation email. The final price is calculated by our server when you submit.</p>

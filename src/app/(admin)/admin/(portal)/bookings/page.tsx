@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, Empty, Title } from "@/components/admin/server-ui";
 import { MonthCalendar, loadMonthEvents } from "@/components/admin/MonthCalendar";
 import { DayBookings } from "@/components/admin/DayBookings";
+import { releaseExpiredHolds } from "@/lib/booking";
 import { bookingsWithWhen } from "@/lib/admin-data";
 import { money } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
@@ -9,10 +10,12 @@ import { dateStrIn, fmtDateTime } from "@/lib/time";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Bookings" };
-const STATUSES = ["pending", "confirmed", "completed", "declined", "cancelled"];
+export const dynamic = "force-dynamic";
+const STATUSES = ["pending", "confirmed", "completed", "declined", "cancelled", "released"];
 
 export default async function Bookings({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; kind?: string; view?: string; month?: string; day?: string }> }) {
   const sp = await searchParams;
+  await releaseExpiredHolds();
   const s = await getSettings();
   const tz = s.booking.timezone;
   const view = sp.view === "calendar" ? "calendar" : "list";

@@ -7,16 +7,20 @@ import { bookingsWithWhen } from "@/lib/admin-data";
 import { money } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { dateStrIn, fmtDateTime, fmtRange, timeStrIn } from "@/lib/time";
+import { releaseExpiredHolds } from "@/lib/booking";
 import { changeStatus, reschedule, saveBookingMeta } from "../../actions";
 
 export const metadata = { title: "Booking" };
+export const dynamic = "force-dynamic";
 const NEXT: Record<string, { to: string; label: string; confirm?: string }[]> = {
-  pending: [{ to: "confirmed", label: "Confirm" }, { to: "declined", label: "Decline", confirm: "Decline this request? The slot is released." }, { to: "cancelled", label: "Cancel", confirm: "Cancel this booking?" }],
+  pending: [{ to: "confirmed", label: "Confirm (payment received)", confirm: "Confirm this booking? Only do this once the Interac e-Transfer has arrived and been verified." }, { to: "released", label: "Release hold", confirm: "Release this hold? The slot becomes available to other customers and the customer is emailed." }, { to: "declined", label: "Decline", confirm: "Decline this request? The slot is released." }, { to: "cancelled", label: "Cancel", confirm: "Cancel this booking?" }],
+  released: [{ to: "confirmed", label: "Confirm anyway (late payment)", confirm: "Confirm this booking? It only works if the hours are still free." }],
   confirmed: [{ to: "completed", label: "Mark completed" }, { to: "cancelled", label: "Cancel", confirm: "Cancel this confirmed booking? The slot is released." }],
 };
 
 export default async function BookingDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  await releaseExpiredHolds();
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const b = (await bookingsWithWhen({ _id: id }))[0] as any;
   if (!b) notFound();
@@ -37,6 +41,8 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
         <div className="space-y-6 xl:col-span-2">
           <Card title="Booking">
             <div className="flex flex-wrap items-center gap-3"><Badge v={b.status} /><span className="text-sm text-ink/60">Payment:</span><Badge v={b.payment_status} /></div>
+            {b.status === "pending" && b.hold_expires_at ? <p className="mt-3 text-sm font-medium text-[#5c4515]">Slot on hold until {fmtDateTime(b.hold_expires_at, tz)}. It is released automatically if payment is not confirmed by then.</p> : null}
+            {b.status === "released" ? <p className="mt-3 text-sm text-ink/70">Hold {b.release_reason === "manual" ? "released manually" : "expired (no payment within 24 hours)"}. The slot is open to other customers.</p> : null}
             <dl className="mt-5 grid gap-4 sm:grid-cols-2 text-sm">
               <div><dt className="eyebrow">What</dt><dd className="mt-1">{b.kind === "class" ? b.title : `${b.room_name || "Studio"}${b.category ? " · " + b.category : ""}`}</dd></div>
               {b.kind === "rental" ? <div className="sm:col-span-2"><dt className="eyebrow">Reason for booking</dt><dd className="mt-1 whitespace-pre-line">{b.activity || "-"}</dd></div> : null}

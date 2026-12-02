@@ -15,3 +15,8 @@ export const CATEGORIES = {
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const CATEGORY_KEYS = Object.keys(CATEGORIES) as Category[];
+
+/** How long a requested rental slot is held while the customer pays by Interac e-Transfer. */
+export const HOLD_HOURS = 24;
+export const HOLD_NOTICE =
+  "Your selected date and time will be held for 24 hours. Please complete your payment via Interac e-Transfer within this period to secure your booking. Your booking will be confirmed only upon receipt and verification of payment. If payment is not received within 24 hours, your reserved slot will be automatically released.";

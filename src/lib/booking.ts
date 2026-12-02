@@ -4,10 +4,13 @@ import { col, insert, lockStudio, tx, type ClientSession } from "./db";
 import { addTax, priceRental, type OfferRow, type PriceSlot, type Quote } from "./pricing";
 import { mainRoomId, roomRate } from "./rooms";
 import { getSettings, type Settings } from "./settings";
+import { HOLD_HOURS } from "./format";
+import { notifyStatus } from "./notify";
 import { addDays, dateStrIn, fromMinutes, isDateStr, isTimeStr, minutesOf, weekdayOf, zonedToUtc } from "./time";
 
 export type SlotInput = { date: string; start: string; minutes: number };
-export type Busy = { start: Date; end: Date; kind: "class" | "rental" };
+export type Busy = { start: Date; end: Date; kind: "class" | "rental"; held?: boolean };
+
 type Fail = { ok: false; error: string; field?: string };
 export type Result<T> = ({ ok: true } & T) | Fail;
 const fail = (error: string, field?: string): Fail => ({ ok: false, error, field });
@@ -45,7 +48,8 @@ async function loadBlocked(s?: ClientSession) {
 export async function loadBusy(s: ClientSession | undefined, from: Date, to: Date, room: RoomRef, ex?: { bookingId?: string; sessionId?: string }): Promise<Busy[]> {
   const sf: any = { status: "published", starts_at: { $lt: to }, ends_at: { $gt: from } };
   if (ex?.sessionId) sf._id = { $ne: ex.sessionId };
-  const kf: any = { active: true, starts_at: { $lt: to }, ends_at: { $gt: from } };
+  // Unconfirmed holds stop blocking the moment they expire, even before the sweep marks the booking released.
+  const kf: any = { active: true, starts_at: { $lt: to }, ends_at: { $gt: from }, $or: [{ hold_expires_at: { $exists: false } }, { hold_expires_at: null }, { hold_expires_at: { $gt: new Date() } }] };
   if (ex?.bookingId) kf.booking_id = { $ne: ex.bookingId };
   const [sessions, slots] = await Promise.all([
     (await col("sessions")).find(sf, { session: s }).toArray(),
@@ -54,7 +58,7 @@ export async function loadBusy(s: ClientSession | undefined, from: Date, to: Dat
   const here = (r: any) => (r.room_id ?? room.mainId) === room.id;
   return [
     ...sessions.filter(here).map((r) => ({ start: r.starts_at as Date, end: r.ends_at as Date, kind: "class" as const })),
-    ...slots.filter(here).map((r) => ({ start: r.starts_at as Date, end: r.ends_at as Date, kind: "rental" as const })),
+    ...slots.filter(here).map((r) => ({ start: r.starts_at as Date, end: r.ends_at as Date, kind: "rental" as const, held: !!r.hold_expires_at })),
   ];
 }
 
@@ -89,10 +93,11 @@ export function resolveSlot(
   return { ok: true, start, end };
 }
 
-export type DaySlot = { start: string; end: string; state: "free" | "booked" | "past" };
+export type DaySlot = { start: string; end: string; state: "free" | "held" | "booked" | "past" };
 
 /** The whole day as a slot grid for one room, so the public calendar can show free, booked and past slots. */
 export async function daySlots(roomIdOrSlug: string, date: string): Promise<{ slots: DaySlot[]; reason: string; open?: string; close?: string; step: number }> {
+  await releaseExpiredHolds();
   const s = await getSettings();
   const b = s.booking;
   const step = b.slotStepMin;
@@ -112,7 +117,8 @@ export async function daySlots(roomIdOrSlug: string, date: string): Promise<{ sl
     const end = new Date(start.getTime() + step * 60_000);
     let state: DaySlot["state"] = "free";
     if (start.getTime() < now + b.leadTimeHours * 3_600_000) state = "past";
-    else if (findConflict({ start, end }, busy, s)) state = "booked";
+    else if (findConflict({ start, end }, busy.filter((x) => !x.held), s)) state = "booked";
+    else if (findConflict({ start, end }, busy, s)) state = "held";
     slots.push({ start: fromMinutes(m), end: fromMinutes(m + step), state });
   }
   return { slots, reason: "", open: h.open, close: h.close, step };
@@ -189,6 +195,7 @@ export async function createRentalBooking(c: Customer, slots: SlotInput[], atten
   if (!s.booking.live) return fail("Online booking is not open yet.");
   if (agreed !== true) return fail("Please accept the booking agreement.", "agreed");
   const mainId = (await mainRoomId()) ?? "";
+  await releaseExpiredHolds();
   return tx(async (ses): Promise<Result<{ id: string; reference: string; totalCents: number; subtotalCents: number; first: Date; roomName: string }>> => {
     await lockStudio(ses);
     const room = await findRoom(roomIdOrSlug, ses);
@@ -199,15 +206,16 @@ export async function createRentalBooking(c: Customer, slots: SlotInput[], atten
     const t = addTax(r.quote.subtotalCents, s);
     const reference = await newReference(ses);
     const now = new Date();
+    const holdUntil = new Date(now.getTime() + HOLD_HOURS * 3_600_000);
     const b = await insert("bookings", {
-      reference, kind: "rental", status: "pending", payment_status: "unpaid", customer_name: c.name, customer_email: c.email,
+      reference, kind: "rental", status: "pending", hold_expires_at: holdUntil, payment_status: "unpaid", customer_name: c.name, customer_email: c.email,
       customer_phone: c.phone, attendees, session_id: null, service_id: null, room_id: room.id, room_name: room.name, category,
       activity: reason, customer_notes: c.notes, internal_notes: "", waiver_accepted_at: now, waiver_version: waiverVersion(s),
       subtotal_cents: r.quote.subtotalCents, tax_cents: t.taxCents, total_cents: t.totalCents, currency: "CAD", offer_id: r.quote.offerId,
       price_breakdown: { label: r.quote.label, hours: r.quote.hours, perHourCents: r.quote.perHourCents },
       updated_at: now, status_changed_at: now,
     }, ses);
-    for (const sl of r.ranges) await insert("booking_slots", { booking_id: b.id, room_id: room.id, starts_at: sl.start, ends_at: sl.end, active: true }, ses);
+    for (const sl of r.ranges) await insert("booking_slots", { booking_id: b.id, room_id: room.id, starts_at: sl.start, ends_at: sl.end, active: true, hold_expires_at: holdUntil }, ses);
     return { ok: true, id: b.id, reference, totalCents: t.totalCents, subtotalCents: r.quote.subtotalCents, first: r.ranges[0].start, roomName: room.name };
   });
 }
@@ -254,19 +262,57 @@ export async function createClassBooking(c: Customer, sessionId: string, attende
 /* ---------- status changes + reschedule (admin) ---------- */
 
 const TRANSITIONS: Record<string, string[]> = {
-  pending: ["confirmed", "declined", "cancelled"],
+  pending: ["confirmed", "declined", "cancelled", "released"],
   confirmed: ["cancelled", "completed"],
+  released: ["confirmed"], // late payment: allowed only while the rental slots are still free
 };
 
+/**
+ * Releases pending rental bookings whose 24 hour payment hold has run out. Their slots become bookable again.
+ * Runs whenever availability is read or the admin opens bookings; customers are emailed on a best-effort basis.
+ */
+export async function releaseExpiredHolds(): Promise<number> {
+  const now = new Date();
+  const ids = await tx(async (ses) => {
+    await lockStudio(ses);
+    const due = await (await col("bookings")).find({ status: "pending", kind: "rental", hold_expires_at: { $lte: now } } as any, { session: ses }).toArray();
+    if (!due.length) return [] as string[];
+    const list = due.map((b) => b.id as string);
+    await (await col("bookings")).updateMany({ _id: { $in: list } } as any, { $set: { status: "released", release_reason: "expired", status_changed_at: now, updated_at: now } }, { session: ses });
+    await (await col("booking_slots")).updateMany({ booking_id: { $in: list } }, { $set: { active: false } }, { session: ses });
+    return list;
+  });
+  for (const id of ids) await notifyStatus(id, "released").catch(() => false);
+  return ids.length;
+}
+
 export async function setBookingStatus(id: string, next: string): Promise<Result<{ prev: string }>> {
+  const s = await getSettings();
+  const mainId = (await mainRoomId()) ?? "";
   return tx(async (ses) => {
     await lockStudio(ses);
     const b = await (await col("bookings")).findOne({ _id: id } as any, { session: ses });
     if (!b) return fail("Booking not found.");
     if (!TRANSITIONS[b.status]?.includes(next)) return fail(`A ${b.status} booking cannot be marked ${next}.`);
+    if (b.status === "released" && b.kind !== "rental") return fail("Only rental bookings can be re-confirmed after release.");
     const now = new Date();
-    await (await col("bookings")).updateOne({ _id: id } as any, { $set: { status: next, status_changed_at: now, updated_at: now } }, { session: ses });
-    if (next === "declined" || next === "cancelled") await (await col("booking_slots")).updateMany({ booking_id: id }, { $set: { active: false } }, { session: ses });
+    const slotsCol = await col("booking_slots");
+    if (next === "confirmed" && b.kind === "rental") {
+      // The slots may have been given to someone else after the hold ran out: never double-book.
+      const mine = await slotsCol.find({ booking_id: id }, { session: ses }).toArray();
+      const room = await findRoom(b.room_id ?? mainId, ses);
+      if (mine.length && room) {
+        const from = new Date(Math.min(...mine.map((x) => x.starts_at.getTime())) - 86_400_000);
+        const to = new Date(Math.max(...mine.map((x) => x.ends_at.getTime())) + 86_400_000);
+        const busy = await loadBusy(ses, from, to, { id: room.id, mainId }, { bookingId: id });
+        if (mine.some((x) => findConflict({ start: x.starts_at, end: x.ends_at }, busy, s))) return fail("Those hours were taken by someone else after the hold ended, so this booking cannot be confirmed.");
+      }
+    }
+    const set: Record<string, unknown> = { status: next, status_changed_at: now, updated_at: now };
+    if (next === "released") set.release_reason = "manual";
+    await (await col("bookings")).updateOne({ _id: id } as any, { $set: set, ...(next === "confirmed" ? { $unset: { hold_expires_at: "", release_reason: "" } } : {}) }, { session: ses });
+    if (next === "confirmed") await slotsCol.updateMany({ booking_id: id }, { $set: { active: true }, $unset: { hold_expires_at: "" } }, { session: ses });
+    if (["declined", "cancelled", "released"].includes(next)) await slotsCol.updateMany({ booking_id: id }, { $set: { active: false } }, { session: ses });
     return { ok: true, prev: b.status as string };
   });
 }
@@ -285,7 +331,8 @@ export async function rescheduleRental(id: string, slots: SlotInput[]): Promise<
     if (!v.ok) return v;
     const t = addTax(v.quote.subtotalCents, s);
     await (await col("booking_slots")).deleteMany({ booking_id: id }, { session: ses });
-    for (const sl of v.ranges) await insert("booking_slots", { booking_id: id, room_id: room.id, starts_at: sl.start, ends_at: sl.end, active: true }, ses);
+    const hold = b.status === "pending" && b.hold_expires_at ? { hold_expires_at: b.hold_expires_at } : {};
+    for (const sl of v.ranges) await insert("booking_slots", { booking_id: id, room_id: room.id, starts_at: sl.start, ends_at: sl.end, active: true, ...hold }, ses);
     await (await col("bookings")).updateOne({ _id: id } as any, { $set: {
       subtotal_cents: v.quote.subtotalCents, tax_cents: t.taxCents, total_cents: t.totalCents, offer_id: v.quote.offerId, updated_at: new Date(),
       price_breakdown: { label: v.quote.label, hours: v.quote.hours, perHourCents: v.quote.perHourCents },

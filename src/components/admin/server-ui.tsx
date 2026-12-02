@@ -26,7 +26,7 @@ export function Card({ children, className, title }: { children: React.ReactNode
 
 const TONES: Record<string, string> = {
   pending: "bg-champagne-soft text-[#5c4515]", confirmed: "bg-[#d9f0e1] text-[#17532e]", declined: "bg-[#f8e4e9] text-[#7a1530]",
-  cancelled: "bg-[#eee] text-[#444]", completed: "bg-lilac text-plum", published: "bg-[#d9f0e1] text-[#17532e]", draft: "bg-sand text-ink/70",
+  cancelled: "bg-[#eee] text-[#444]", released: "bg-[#eee] text-[#444]", completed: "bg-lilac text-plum", published: "bg-[#d9f0e1] text-[#17532e]", draft: "bg-sand text-ink/70",
   archived: "bg-[#eee] text-[#444]", new: "bg-champagne-soft text-[#5c4515]", read: "bg-sand text-ink/70", unpaid: "bg-sand text-ink/70",
   paid: "bg-[#d9f0e1] text-[#17532e]", refunded: "bg-lilac text-plum", waived: "bg-lilac text-plum", active: "bg-[#d9f0e1] text-[#17532e]", inactive: "bg-sand text-ink/70",
 };

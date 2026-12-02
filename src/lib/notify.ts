@@ -1,7 +1,7 @@
 import "server-only";
 import { col } from "./db";
 import { BRAND_FULL } from "./brand";
-import { money } from "./format";
+import { HOLD_NOTICE, money } from "./format";
 import { sendMail, studioInbox } from "./mail";
 import { addressLine, emailConfigured, getSettings, hasAddress } from "./settings";
 import { fmtRange } from "./time";
@@ -62,13 +62,15 @@ export async function notifyNewBooking(id: string): Promise<{ customerEmailed: b
   const d = await describe(id);
   if (!d) return { customerEmailed: false };
   const { s, b } = d;
+  const hold = b.kind === "rental" ? HOLD_NOTICE : "";
   const pay = `Pay by Interac e-transfer to ${s.payment.interacEmail} and include the reference ${b.reference} in the message.\n${s.payment.instructions}`;
   const customerEmailed = await sendMail(
     b.customer_email,
     `We received your booking request (${b.reference})`,
-    `Hello ${b.customer_name},\n\nThank you for your booking request. It is Pending until we confirm your payment, and we will email you again once it is confirmed.\n\nReference: ${b.reference}\nBooking: ${d.what}\nWhen:\n${d.when}${hoursOf(d) ? `\nDuration: ${hoursOf(d)} hour${hoursOf(d) === 1 ? "" : "s"}` : ""}\nPeople: ${b.attendees}\nTotal: ${money(b.total_cents)} CAD\n\n${pay}\n\n${BRAND_FULL}`,
+    `Hello ${b.customer_name},\n\nThank you for your booking request. It is Pending until we confirm your payment, and we will email you again once it is confirmed.\n\nReference: ${b.reference}\nBooking: ${d.what}\nWhen:\n${d.when}${hoursOf(d) ? `\nDuration: ${hoursOf(d)} hour${hoursOf(d) === 1 ? "" : "s"}` : ""}\nPeople: ${b.attendees}\nTotal: ${money(b.total_cents)} CAD\n\n${pay}${hold ? `\n\n${hold}` : ""}\n\n${BRAND_FULL}`,
     layout("We received your booking request", summaryRows(d), [
       `<div style="margin-top:18px;padding:14px 16px;background:#faf3df;border-radius:10px;font-size:14px"><strong>Pay by Interac e-transfer</strong><br>Send to <strong>${esc(s.payment.interacEmail)}</strong> and include <strong>${esc(b.reference)}</strong> in the message.${paras(s.payment.instructions)}</div>`,
+      hold ? `<p style="font-size:14px;margin-top:16px"><strong>${esc(hold)}</strong></p>` : "",
       `<p style="font-size:13px;color:#6b665c;margin-top:16px">Your booking is Pending until the studio confirms your payment. You will receive another email when it is confirmed.</p>`,
     ]),
   );
@@ -86,7 +88,7 @@ export async function notifyNewBooking(id: string): Promise<{ customerEmailed: b
 
 /** Status change emails. "confirmed" includes the studio's instructions text from the admin settings. */
 export async function notifyStatus(id: string, status: string): Promise<boolean> {
-  if (!emailConfigured() || !["confirmed", "cancelled", "declined"].includes(status)) return false;
+  if (!emailConfigured() || !["confirmed", "cancelled", "declined", "released"].includes(status)) return false;
   const d = await describe(id);
   if (!d) return false;
   const { s, b } = d;
@@ -94,6 +96,7 @@ export async function notifyStatus(id: string, status: string): Promise<boolean>
     confirmed: "Your booking is confirmed. We have received your payment.",
     cancelled: "Your booking has been cancelled.",
     declined: "Unfortunately we are unable to accommodate this booking request.",
+    released: "Your reserved time slot has been released and is now available to other customers, because we have not received your payment. If you have already sent your Interac e-Transfer, please reply to this email or contact the studio and we will help you.",
   }[status]!;
   const extra = status === "confirmed" ? s.payment.confirmInstructions.trim() : "";
   return sendMail(
