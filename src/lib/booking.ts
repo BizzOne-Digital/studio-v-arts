@@ -152,7 +152,7 @@ async function validateAndPrice(
     { id: room.id, mainId },
     { bookingId: opts.excludeBookingId },
   );
-  for (const r of ranges) if (findConflict(r, busy, s)) return fail("That time has just been booked by someone else. Please choose another.", "slot");
+  for (const r of ranges) if (findConflict(r, busy, s)) return fail(`${dateStrIn(r.start, b.timezone)} is not available (already booked or on hold). Please remove that date or choose another time.`, "slot");
   const rate = roomRate({ priceCents: room.price_cents, afterPriceCents: room.after_price_cents ?? null, priceUntil: room.price_until ?? null }, dateStrIn(new Date(), b.timezone));
   // The room's own hourly price is the "regular" rate; any active offers can only lower it, never below the minimum.
   const s2: Settings = { ...s, booking: { ...s.booking, regularRateCents: rate, minRateCents: Math.min(s.booking.minRateCents, rate) } };

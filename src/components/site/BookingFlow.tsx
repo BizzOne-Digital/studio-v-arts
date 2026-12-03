@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { quoteAction, submitClassBooking, submitRentalBooking, type BookingResult, type FieldErrors } from "@/app/(site)/actions";
 import { cn } from "@/lib/cn";
 import { HOLD_NOTICE, money } from "@/lib/format";
-import { addDays, fmtDay, fmtRange, pad, weekdayOf } from "@/lib/time";
+import { addDays, fmtDay, fmtRange, fromMinutes, minutesOf, pad, weekdayOf } from "@/lib/time";
 
 export type SessionView = {
   id: string; title: string; startsAt: string; endsAt: string; instructor: string; priceCents: number | null;
@@ -16,7 +16,8 @@ export type RoomView = {
   id: string; slug: string; name: string; sizeSqFt: number | null; minHours: number; priceCents: number; priceNote: string; capacity: number;
   uses: string[]; image: string | null; imageAlt: string; description: string;
 };
-export type RentalRules = { minHours: number; maxHours: number; stepMin: number };
+export type RentalRules = { minHours: number; maxHours: number; stepMin: number; maxSessions: number };
+type Picked = { date: string; start: string; minutes: number };
 type DaySlot = { start: string; end: string; state: "free" | "held" | "booked" | "past" };
 type Quote = { ok: true; subtotalCents: number; taxCents: number; totalCents: number; taxLabel: string; label: string; hours: number } | { ok: false; error: string };
 type Pay = { interacEmail: string; instructions: string };
@@ -102,6 +103,8 @@ export function BookingFlow(p: {
   const [day, setDay] = useState<{ slots: DaySlot[]; reason: string } | null>(null);
   const [dayLoading, setDayLoading] = useState(false);
   const [sel, setSel] = useState<[number, number] | null>(null);
+  const [picked, setPicked] = useState<Picked[]>([]); // dates already added to this booking
+  const [repeat, setRepeat] = useState(0); // extra weeks to repeat the current selection
   const [d, setD] = useState({ name: "", email: "", phone: "", notes: "", attendees: 1, activity: "", category: "" });
   const [agree, setAgree] = useState(false);
   const [readAll, setReadAll] = useState(false);
@@ -150,8 +153,9 @@ export function BookingFlow(p: {
     } catch { setDay({ slots: [], reason: "Could not load availability. Please try again." }); }
     setDayLoading(false);
   }
-  const pickDate = (dt: string) => { setDate(dt); loadDay(roomId, dt); };
-  const pickRoom = (id: string) => { setRoomId(id); if (date) loadDay(id, date); };
+  // Moving to another date keeps the time you chose (and its weekly repeats) in the booking.
+  const pickDate = (dt: string) => { if (sel) setPicked(allSlots); setRepeat(0); setDate(dt); loadDay(roomId, dt); };
+  const pickRoom = (id: string) => { setRoomId(id); setPicked([]); setRepeat(0); if (date) loadDay(id, date); };
 
   /** Tap a first hour, then a last hour: everything between must be free so the booking stays continuous. */
   const tapSlot = (i: number) => {
@@ -174,6 +178,16 @@ export function BookingFlow(p: {
   const slotInput = sel && day ? { date, start: day.slots[sel[0]].start, minutes: (sel[1] - sel[0] + 1) * p.rules.stepMin } : null;
   const selLabel = sel && day ? `${fmtDay(date)}, ${t12(day.slots[sel[0]].start)} to ${t12(day.slots[sel[1]].end)} (${((sel[1] - sel[0] + 1) * p.rules.stepMin) / 60} h)` : "";
 
+  /** The current selection plus its weekly repeats. Closed or blocked days are skipped; the server re-checks everything. */
+  const pending: Picked[] = slotInput
+    ? Array.from({ length: repeat + 1 }, (_, k) => ({ ...slotInput, date: addDays(slotInput.date, 7 * k) })).filter((x) => !dateOff(x.date))
+    : [];
+  const skipped = slotInput ? repeat + 1 - pending.length : 0;
+  const allSlots: Picked[] = [...picked, ...pending.filter((x) => !picked.some((o) => o.date === x.date && o.start === x.start))]
+    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  const slotLabel = (x: Picked) => `${fmtDay(x.date)}, ${t12(x.start)} to ${t12(fromMinutes(minutesOf(x.start) + x.minutes))}`;
+  const addAnother = () => { setPicked(allSlots); setSel(null); setRepeat(0); };
+
   const validateDetails = () => {
     const e: FieldErrors = {};
     if (d.name.trim().length < 2) e.name = "Enter your full name.";
@@ -190,9 +204,9 @@ export function BookingFlow(p: {
   };
 
   const loadQuote = async () => {
-    if (!slotInput) return;
+    if (!allSlots.length) return;
     setQuoting(true); setQuote(null);
-    try { setQuote((await quoteAction([slotInput], roomId)) as Quote); } catch { setQuote({ ok: false, error: "We could not calculate the price. Please try again." }); }
+    try { setQuote((await quoteAction(allSlots, roomId)) as Quote); } catch { setQuote({ ok: false, error: "We could not calculate the price. Please try again." }); }
     setQuoting(false);
   };
 
@@ -202,9 +216,10 @@ export function BookingFlow(p: {
       if (mode === "class" && !chosen) return setFormError("Choose a class to continue.");
       if (mode === "rental") {
         if (!room) return setFormError("Choose a room.");
-        if (!date) return setFormError("Choose a date.");
-        if (!sel) return setFormError("Choose your time on the calendar.");
-        if (sel[1] - sel[0] + 1 < minSlots) return setFormError(`${room.name} needs a minimum booking of ${roomMin} hour${roomMin === 1 ? "" : "s"}.`);
+        if (!date && !picked.length) return setFormError("Choose a date.");
+        if (!sel && !picked.length) return setFormError("Choose your time on the calendar.");
+        if (allSlots.length > p.rules.maxSessions) return setFormError(`You can book up to ${p.rules.maxSessions} sessions at once. Remove some dates or make a second booking.`);
+        if (allSlots.some((x) => x.minutes < minSlots * p.rules.stepMin)) return setFormError(`${room.name} needs a minimum booking of ${roomMin} hour${roomMin === 1 ? "" : "s"}.`);
       }
     }
     if (step === 1 && !validateDetails()) return;
@@ -218,7 +233,7 @@ export function BookingFlow(p: {
       const base = { name: d.name, email: d.email, phone: d.phone, notes: d.notes, attendees: Number(d.attendees) };
       const r = mode === "class"
         ? await submitClassBooking({ ...base, sessionId, agreed: agree })
-        : await submitRentalBooking({ ...base, slots: slotInput ? [slotInput] : [], activity: d.activity, roomId, category: d.category, agreed: agree });
+        : await submitRentalBooking({ ...base, slots: allSlots, activity: d.activity, roomId, category: d.category, agreed: agree });
       if (r.ok) { setDone(r); requestAnimationFrame(() => heading.current?.focus()); return; }
       setFormError(r.error);
       if (r.fields) { setErrors(r.fields); goStep(r.fields.slot || r.fields.session || r.fields.room ? 0 : 1); }
@@ -362,10 +377,33 @@ export function BookingFlow(p: {
                   </>
                 ) : null}
                 {sel && day ? (
-                  <p className="mt-4 rounded-2xl bg-lilac p-4 font-semibold text-plum">
-                    {selLabel}
-                    <button type="button" onClick={() => setSel(null)} className="ml-3 text-sm font-normal underline">Clear</button>
-                  </p>
+                  <div className="mt-4 rounded-2xl bg-lilac p-4">
+                    <p className="font-semibold text-plum">
+                      {selLabel}
+                      <button type="button" onClick={() => { setSel(null); setRepeat(0); }} className="ml-3 text-sm font-normal underline">Clear</button>
+                    </p>
+                    <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                      <span>Repeat this time every week for</span>
+                      <select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} className="rounded-lg border border-plum/30 bg-white px-2 py-1">
+                        {Array.from({ length: Math.max(1, p.rules.maxSessions) }, (_, k) => <option key={k} value={k}>{k === 0 ? "no extra weeks" : `${k} more week${k === 1 ? "" : "s"}`}</option>)}
+                      </select>
+                    </label>
+                    {skipped ? <p className="mt-2 text-xs text-ink/70">{skipped} week{skipped === 1 ? " is" : "s are"} skipped because the studio is closed or unavailable. If a time is taken, we will tell you which date at the next step.</p> : null}
+                  </div>
+                ) : null}
+                {allSlots.length ? (
+                  <div className="mt-4 rounded-2xl border border-plum/20 p-4">
+                    <p className="text-sm font-semibold text-plum">Your sessions ({allSlots.length})</p>
+                    <ul className="mt-2 space-y-1 text-sm">
+                      {allSlots.map((x) => (
+                        <li key={x.date + x.start} className="flex items-center justify-between gap-3">
+                          <span>{slotLabel(x)}</span>
+                          <button type="button" onClick={() => { setPicked(allSlots.filter((o) => o !== x)); if (sel && date === x.date) setSel(null); }} className="text-xs underline">Remove</button>
+                        </li>
+                      ))}
+                    </ul>
+                    {sel ? <button type="button" onClick={addAnother} className="btn btn-ghost mt-3">Add another date or time</button> : <p className="mt-3 text-xs text-ink/65">Pick another date on the calendar to add more sessions (up to {p.rules.maxSessions}).</p>}
+                  </div>
                 ) : null}
                 {errors.slot ? <p role="alert" className="mt-2 font-medium text-[#9b1c3a]">{errors.slot}</p> : null}
               </div>
@@ -417,7 +455,7 @@ export function BookingFlow(p: {
                 {mode === "rental" ? (
                   <>
                     <p className="display mt-2 text-3xl">{room?.name}</p>
-                    <p className="text-ink/75">{selLabel}</p>
+                    <ul className="text-ink/75">{allSlots.map((x) => <li key={x.date + x.start}>{slotLabel(x)}</li>)}</ul>
                     <p className="mt-3 text-ink/75">{d.category}: {d.activity} &middot; {d.attendees} {d.attendees === 1 ? "person" : "people"}</p>
                     <div className="mt-4" aria-live="polite">
                       {quoting ? <p>Calculating your price...</p> : quote?.ok ? (

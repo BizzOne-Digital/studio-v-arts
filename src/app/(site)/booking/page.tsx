@@ -43,7 +43,7 @@ export default async function Booking({ searchParams }: { searchParams: Promise<
           serviceSlug={slugRow ? q.service : undefined}
           rooms={rooms.map((r) => ({ id: r.id, slug: r.slug, name: r.name, sizeSqFt: r.sizeSqFt, minHours: r.minHours, priceCents: r.priceCents, priceNote: r.priceNote, capacity: r.capacity, uses: r.uses, image: r.image, imageAlt: r.imageAlt, description: r.description }))}
           initialRoom={q.room}
-          rules={{ minHours: b.minHours, maxHours: b.maxHours, stepMin: b.slotStepMin }}
+          rules={{ minHours: b.minHours, maxHours: b.maxHours, stepMin: b.slotStepMin, maxSessions: b.maxSlotsPerBooking }}
           openDays={b.rentalHours.map((d) => d.enabled)}
           blocked={blocked}
           categories={BOOKING_CATEGORIES}
