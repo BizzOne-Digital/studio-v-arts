@@ -70,7 +70,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                   <div key={i} className="grid gap-3 sm:grid-cols-3">
                     <Field label={`Session ${i + 1} date`}><input type="date" name={`date${i}`} defaultValue={dateStrIn(x.starts_at, tz)} className="admin-input" required /></Field>
                     <Field label="Start"><input type="time" name={`start${i}`} defaultValue={timeStrIn(x.starts_at, tz)} className="admin-input" required /></Field>
-                    <Field label="Length (minutes)"><input type="number" name={`minutes${i}`} defaultValue={mins(x)} step={s.booking.slotStepMin} className="admin-input" required /></Field>
+                    <Field label="Length (minutes)"><input type="number" name={`minutes${i}`} defaultValue={mins(x)} step={30} className="admin-input" required /></Field>
                   </div>
                 ))}
               </AdminForm>

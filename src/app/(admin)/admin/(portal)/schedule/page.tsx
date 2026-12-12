@@ -97,7 +97,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
               <Field label="Setup buffer before (minutes)"><input name="before" type="number" min={0} defaultValue={b.bufferBeforeMin} className="admin-input" /></Field>
               <Field label="Cleanup buffer after (minutes)"><input name="after" type="number" min={0} defaultValue={b.bufferAfterMin} className="admin-input" /></Field>
               <Field label="Shortest rental (hours)"><input name="minHours" type="number" step="0.5" min={0.5} defaultValue={b.minHours} className="admin-input" /></Field>
-              <Field label="Longest rental (hours)"><input name="maxHours" type="number" step="0.5" defaultValue={b.maxHours} className="admin-input" /></Field>
+              <Field label="Longest rental (hours, no longer enforced online)"><input name="maxHours" type="number" step="0.5" defaultValue={b.maxHours} className="admin-input" /></Field>
               <Field label="Start-time step (minutes)"><select name="step" defaultValue={b.slotStepMin} className="admin-input"><option>15</option><option>30</option><option>60</option></select></Field>
               <Field label="Max sessions per request"><input name="slots" type="number" min={1} max={24} defaultValue={b.maxSlotsPerBooking} className="admin-input" /></Field>
               <Field label="Max people per rental" hint="Set to what the room safely holds."><input name="att" type="number" min={1} defaultValue={b.rentalMaxAttendees} className="admin-input" /></Field>

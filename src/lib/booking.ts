@@ -6,7 +6,10 @@ import { mainRoomId, roomRate } from "./rooms";
 import { getSettings, type Settings } from "./settings";
 import { HOLD_HOURS } from "./format";
 import { notifyStatus } from "./notify";
-import { addDays, dateStrIn, fromMinutes, isDateStr, isTimeStr, minutesOf, weekdayOf, zonedToUtc } from "./time";
+import { addDays, dateStrIn, fmtDay, fromMinutes, timeStrIn, isDateStr, isTimeStr, minutesOf, weekdayOf, zonedToUtc } from "./time";
+
+/** Rentals are shown and booked in 30 minute steps (a booking is still at least the minimum hours). */
+export const rentalStep = (b: Settings["booking"]) => Math.min(b.slotStepMin, 30);
 
 export type SlotInput = { date: string; start: string; minutes: number };
 export type Busy = { start: Date; end: Date; kind: "class" | "rental"; held?: boolean };
@@ -78,13 +81,13 @@ export function resolveSlot(
   const b = s.booking;
   if (!isDateStr(input.date) || !isTimeStr(input.start)) return fail("Choose a valid date and start time.", "slot");
   const minutes = Number(input.minutes);
-  if (!Number.isInteger(minutes) || minutes % b.slotStepMin !== 0) return fail("Choose a valid duration.", "slot");
-  if (minutes < b.minHours * 60 || minutes > b.maxHours * 60) return fail(`Bookings run from ${b.minHours} to ${b.maxHours} hours.`, "slot");
+  if (!Number.isInteger(minutes) || minutes % rentalStep(b) !== 0) return fail("Choose a valid duration.", "slot");
+  if (minutes < b.minHours * 60) return fail(`Bookings must be at least ${b.minHours} hour${b.minHours === 1 ? "" : "s"}.`, "slot"); // no maximum: up to the opening hours
   if (blocked.some((x) => input.date >= x.s && input.date <= x.e)) return fail("The studio is unavailable on that date.", "slot");
   const h = b.rentalHours[weekdayOf(input.date)];
   if (!h?.enabled) return fail("The studio is not open for rentals on that day.", "slot");
   const startMin = minutesOf(input.start);
-  if (startMin % b.slotStepMin !== 0 || startMin < minutesOf(h.open) || startMin + minutes > minutesOf(h.close))
+  if (startMin % rentalStep(b) !== 0 || startMin < minutesOf(h.open) || startMin + minutes > minutesOf(h.close))
     return fail(`Bookings on that day run ${h.open} to ${h.close}.`, "slot");
   const start = zonedToUtc(input.date, input.start, b.timezone);
   const end = new Date(start.getTime() + minutes * 60_000);
@@ -100,7 +103,7 @@ export async function daySlots(roomIdOrSlug: string, date: string): Promise<{ sl
   await releaseExpiredHolds();
   const s = await getSettings();
   const b = s.booking;
-  const step = b.slotStepMin;
+  const step = rentalStep(b);
   if (!isDateStr(date)) return { slots: [], reason: "Choose a valid date.", step };
   const room = await findRoom(roomIdOrSlug);
   const mainId = (await mainRoomId()) ?? "";
@@ -152,7 +155,8 @@ async function validateAndPrice(
     { id: room.id, mainId },
     { bookingId: opts.excludeBookingId },
   );
-  for (const r of ranges) if (findConflict(r, busy, s)) return fail(`${dateStrIn(r.start, b.timezone)} is not available (already booked or on hold). Please remove that date or choose another time.`, "slot");
+  const clashes = ranges.filter((r) => findConflict(r, busy, s)).map((r) => `${fmtDay(dateStrIn(r.start, b.timezone))} ${fromMinutes(minutesOf(timeStrIn(r.start, b.timezone)))}`);
+  if (clashes.length) return fail(`Not available (already booked or on hold): ${clashes.join("; ")}. Please remove those dates or choose another time.`, "slot");
   const rate = roomRate({ priceCents: room.price_cents, afterPriceCents: room.after_price_cents ?? null, priceUntil: room.price_until ?? null }, dateStrIn(new Date(), b.timezone));
   // The room's own hourly price is the "regular" rate; any active offers can only lower it, never below the minimum.
   const s2: Settings = { ...s, booking: { ...s.booking, regularRateCents: rate, minRateCents: Math.min(s.booking.minRateCents, rate) } };
