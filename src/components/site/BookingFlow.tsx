@@ -23,6 +23,7 @@ type Quote = { ok: true; subtotalCents: number; taxCents: number; totalCents: nu
 type Pay = { interacEmail: string; instructions: string };
 
 const input = (bad?: boolean) => cn("w-full min-h-12 rounded-2xl border bg-white px-4 py-3 text-base outline-none focus:shadow-[0_0_0_3px_rgba(201,169,97,.5)]", bad ? "border-[#9b1c3a]" : "border-plum/25");
+const rng = (a: string, b: string) => { const A = t12(a), B = t12(b); return A.slice(-2) === B.slice(-2) ? `${A.slice(0, -3)} - ${B}` : `${A} - ${B}`; };
 const t12 = (hhmm: string) => { const h = +hhmm.slice(0, 2); return `${h % 12 || 12}:${hhmm.slice(3)} ${h < 12 ? "am" : "pm"}`; };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -162,25 +163,19 @@ export function BookingFlow(p: {
     for (let k = a; k <= b; k++) if (day.slots[k].state !== "free") return false;
     return true;
   };
-  const startOpts = day ? day.slots.map((_, i) => i).filter((i) => runFree(i, i + minSlots - 1)) : [];
-  const endOpts: number[] = [];
-  if (day && sel && runFree(sel[0], sel[0] + minSlots - 1)) for (let b = sel[0] + minSlots - 1; b < day.slots.length && day.slots[b].state === "free"; b++) endOpts.push(b);
   const fullDayOk = !!day && day.slots.length > 0 && day.slots.every((x) => x.state === "free");
   const fullDayOn = !!day && !!sel && sel[0] === 0 && sel[1] === day.slots.length - 1;
-  const setStart = (i: number) => setSel([i, sel && sel[1] >= i + minSlots - 1 && runFree(i, sel[1]) ? sel[1] : i + minSlots - 1]);
-  const setEnd = (b: number) => { if (sel) setSel([sel[0], b]); };
   const toggleFull = (on: boolean) => { if (day) setSel(on ? [0, day.slots.length - 1] : null); };
 
-  /** Tap a start time, then tap a later free time to set the end. The dropdowns below stay in sync with this. */
+  /** Tap a start time, then tap a later time to set the end (tap again to shorten). Minimum booking applies. */
   const tapSlot = (i: number) => {
     if (!day || day.slots[i].state !== "free") return;
     setFormError("");
-    if (sel && i > sel[1] && runFree(sel[0], i)) return setSel([sel[0], i]);
+    if (sel && i >= sel[0] + minSlots - 1 && runFree(sel[0], i)) return setSel([sel[0], i]); // extend or shorten the end
     if (runFree(i, i + minSlots - 1)) return setSel([i, i + minSlots - 1]);
     setFormError(`There is not enough free time from ${t12(day.slots[i].start)}. The minimum booking is ${roomMin} hour${roomMin === 1 ? "" : "s"}.`);
   };
   const slotInput = sel && day ? { date, start: day.slots[sel[0]].start, minutes: (sel[1] - sel[0] + 1) * p.rules.stepMin } : null;
-  const selLabel = sel && day ? `${fmtDay(date)}, ${t12(day.slots[sel[0]].start)} to ${t12(day.slots[sel[1]].end)} (${((sel[1] - sel[0] + 1) * p.rules.stepMin) / 60} h)` : "";
 
   /** The current selection plus its weekly repeats. Closed or blocked days are skipped; the server re-checks everything. */
   const pending: Picked[] = slotInput
@@ -376,7 +371,12 @@ export function BookingFlow(p: {
                   <p className="rounded-2xl bg-sand p-4 text-ink/80">{day.reason}</p>
                 ) : day ? (
                   <>
-                    <p className="mb-3 text-sm text-ink/65">{fmtDay(date)} &middot; times in {p.tz.replace("_", " ")} time. Tap a start time, then tap an end time, or use the dropdowns below. Minimum booking: {roomMin} hour{roomMin === 1 ? "" : "s"}.</p>
+                    <p className="mb-3 text-sm text-ink/65">{fmtDay(date)} &middot; times in {p.tz.replace("_", " ")} time. Each box is a half hour. Tap the time you want to start, then tap the last half hour you need. Minimum booking: {roomMin} hour{roomMin === 1 ? "" : "s"}, so your first tap selects that much. Tap a later time to book longer, with no maximum.</p>
+                    <label className={cn("mb-3 flex min-h-11 items-center gap-3 rounded-2xl border border-plum/15 bg-white/60 px-4 text-sm", !fullDayOk && "opacity-60")}>
+                      <input type="checkbox" checked={fullDayOn} disabled={!fullDayOk} onChange={(e) => toggleFull(e.target.checked)} className="h-5 w-5 accent-[#222]" />
+                      <span className="font-medium">Book full day ({t12(day.slots[0].start)} to {t12(day.slots[day.slots.length - 1].end)})</span>
+                    </label>
+                    {!fullDayOk ? <p className="-mt-1 mb-3 text-xs text-ink/60">Full-day booking is unavailable because some hours on this day are already reserved.</p> : null}
                     <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink/75" aria-label="Colour key">
                       <li><span className="mr-1.5 inline-block h-3 w-3 rounded-full border border-[#8bbf9d] bg-[#e0f0e5] align-middle" />Available</li>
                       <li><span className="mr-1.5 inline-block h-3 w-3 rounded-full bg-[#d3d3d3] align-middle" />Booked</li>
@@ -397,45 +397,19 @@ export function BookingFlow(p: {
                                 : s.state === "past" ? "cursor-not-allowed border-transparent bg-sand/70 text-ink/35"
                                 : "border-[#8bbf9d]/60 bg-[#e0f0e5] text-ink hover:border-[#222]")}
                           >
-                            <span className="block">{t12(s.start)}</span>
+                            <span className="block">{rng(s.start, s.end)}</span>
                             <span className={cn("block text-xs font-normal", inSel ? "text-white/80" : "opacity-75")}>{inSel ? "Selected" : s.state === "booked" ? "Booked" : s.state === "held" ? "On hold" : s.state === "past" ? "Unavailable" : "Available"}</span>
                           </button>
                         );
                       })}
                     </div>
-
-                    <div className="mt-5 rounded-2xl border border-plum/15 bg-white/60 p-4">
-                      <p className="text-sm font-semibold text-plum">Select your booking time</p>
-                      <label className={cn("mt-3 flex min-h-11 items-center gap-3 text-sm", !fullDayOk && "opacity-60")}>
-                        <input type="checkbox" checked={fullDayOn} disabled={!fullDayOk} onChange={(e) => toggleFull(e.target.checked)} className="h-5 w-5 accent-[#222]" />
-                        <span className="font-medium">Book full day ({t12(day.slots[0].start)} to {t12(day.slots[day.slots.length - 1].end)})</span>
-                      </label>
-                      {!fullDayOk ? <p className="text-xs text-ink/60">Full-day booking unavailable because some hours are already reserved.</p> : null}
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                        <label className="block text-sm">
-                          <span className="mb-1 block font-semibold text-plum">Start time</span>
-                          <select value={sel ? String(sel[0]) : ""} onChange={(e) => (e.target.value === "" ? setSel(null) : setStart(Number(e.target.value)))} className="min-h-11 w-full rounded-xl border border-plum/30 bg-white px-3">
-                            <option value="">Select start time</option>
-                            {startOpts.map((i) => <option key={i} value={i}>{t12(day.slots[i].start)}</option>)}
-                          </select>
-                        </label>
-                        <label className="block text-sm">
-                          <span className="mb-1 block font-semibold text-plum">End time</span>
-                          <select value={sel ? String(sel[1]) : ""} disabled={!sel} onChange={(e) => setEnd(Number(e.target.value))} className="min-h-11 w-full rounded-xl border border-plum/30 bg-white px-3 disabled:opacity-60">
-                            {!sel ? <option value="">Choose a start time first</option> : null}
-                            {endOpts.map((b) => <option key={b} value={b}>{t12(day.slots[b].end)}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                      <p className="mt-2 text-xs text-ink/60">Only times that do not overlap an existing booking or hold are listed. Half-hour start times are available.</p>
-                    </div>
                   </>
                 ) : null}
                 {sel && day ? (
                   <div className="mt-4 rounded-2xl bg-lilac p-4">
-                    <p className="font-semibold text-plum">
-                      {selLabel}
-                      <button type="button" onClick={() => { setSel(null); setRepeat(0); }} className="ml-3 text-sm font-normal underline">Clear</button>
+                    <p className="flex items-center justify-between gap-3 text-sm font-semibold text-plum">
+                      <span>Need this time every week?</span>
+                      <button type="button" onClick={() => { setSel(null); setRepeat(0); }} className="text-sm font-normal underline">Clear</button>
                     </p>
                     <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                       <span>Repeat this time every week for</span>
@@ -462,9 +436,7 @@ export function BookingFlow(p: {
                 ) : null}
                 {allSlots.length ? (
                   <div className="mt-4 rounded-2xl bg-sand/70 p-4" aria-live="polite">
-                    <p className="text-xs text-ink/60">Selected time{allSlots.length > 1 ? "s" : ""}</p>
-                    <ul className="font-semibold">{allSlots.map((x) => <li key={x.date + x.start}>{slotLabel(x)}</li>)}</ul>
-                    <p className="mt-3 text-xs text-ink/60">Total duration</p>
+                    <p className="text-xs text-ink/60">Total duration</p>
                     <p className="font-semibold">{allSlots.reduce((a, x) => a + x.minutes, 0) / 60} hour(s)</p>
                     <div className="mt-3 border-t border-plum/10 pt-3">
                       <p className="text-xs text-ink/60">Estimated rental cost</p>
