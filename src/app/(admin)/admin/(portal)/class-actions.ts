@@ -97,7 +97,8 @@ export async function setBatchStatus(id: string, status: string, _p: FormState, 
     if (!(BATCH_STATUSES as readonly string[]).includes(status)) return bad("Unknown status.");
     await (await col("batches")).updateOne({ _id: id } as any, { $set: { status, auto_closed: false, updated_at: new Date() } });
     await tx(async (ses) => { await lockStudio(ses); await syncBatch(id, ses); });
-    return ok(`Batch is now ${status.replace("_", " ")}.`);
+    const now: any = await (await col("batches")).findOne({ _id: id } as any);
+    return ok(now?.status === status ? `Batch is now ${status.replace("_", " ")}.` : `Batch is at capacity, so it stays ${String(now?.status).replace("_", " ")}. Raise the capacity to open it.`);
   });
 }
 

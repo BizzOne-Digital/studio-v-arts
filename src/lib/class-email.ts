@@ -2,7 +2,7 @@ import "server-only";
 import { col } from "./db";
 import { BRAND_FULL } from "./brand";
 import { sendMail, studioInbox } from "./mail";
-import { layout, paras } from "./notify";
+import { esc, layout, paras } from "./notify";
 import { addressLine, emailConfigured, getSettings, hasAddress } from "./settings";
 import { dueCents, fmtLongDate, priceLine, scheduleText } from "./classes";
 import { money } from "./format";
@@ -83,7 +83,7 @@ export async function sendTemplate(key: string, regId: string, extra: Record<str
   const subject = fill(t.subject, v.vars);
   const rows: [string, string][] = [];
   const foot = hasAddress(s.address) ? `Studio address: ${addressLine(s.address)}` : "";
-  return sendMail(v.to, subject, `${body}\n\n${foot ? foot + "\n\n" : ""}${BRAND_FULL}`, layout(subject, rows, [paras(body), foot ? `<p style="margin-top:14px;font-size:13px;color:#6b665c">${foot}</p>` : ""]), { replyTo: s.business.email || undefined });
+  return sendMail(v.to, subject, `${body}\n\n${foot ? foot + "\n\n" : ""}${BRAND_FULL}`, layout(subject, rows, [paras(body), foot ? `<p style="margin-top:14px;font-size:13px;color:#6b665c">${esc(foot)}</p>` : ""]), { replyTo: s.business.email || undefined });
 }
 
 /** Tells the studio about a new registration. */

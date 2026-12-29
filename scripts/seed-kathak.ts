@@ -25,7 +25,7 @@ async function main() {
   } else console.log("Program Kathak already exists, leaving it as is.");
 
   const team = await col("team_members");
-  let inst: any = await team.findOne({ name: "Shailaja Shah" });
+  let inst: any = (await team.find({ name: "Shailaja Shah" }).sort({ status: -1 }).toArray()).find((x: any) => x.status === "published") ?? (await team.findOne({ name: "Shailaja Shah" }));
   if (!inst) {
     inst = await insert("team_members", { name: "Shailaja Shah", role: "Kathak instructor", bio: "", status: "draft", image_url: null, image_id: null, image_alt: "", sort_order: Date.now(), programs: [svc.id], share_type: "percent", share_value: 0, show_home: true, show_team: true, availability: [] });
     console.log("Created a DRAFT team profile for Shailaja Shah. Add her photo and biography, then set her to Active.");
