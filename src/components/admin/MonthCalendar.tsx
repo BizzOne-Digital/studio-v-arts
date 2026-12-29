@@ -17,7 +17,7 @@ export async function loadMonthEvents(month: string, tz: string): Promise<CalEve
   const bks = await (await col("bookings")).find({ _id: { $in: [...new Set(slotRows.map((x) => x.booking_id))] }, status: { $in: ["pending", "confirmed", "completed"] } } as any).toArray();
   const bMap = new Map(bks.map((x) => [x.id as string, x]));
   return [
-    ...sessions.map((r) => ({ at: r.starts_at as Date, label: titles.get(r.service_id) ?? "Class", kind: "class" as const, status: r.status as string, href: "/admin/schedule" })),
+    ...sessions.map((r) => ({ at: r.starts_at as Date, label: titles.get(r.service_id) ?? "Class", kind: "class" as const, status: r.status as string, href: r.batch_id ? `/admin/batches/${r.batch_id}` : "/admin/schedule" })),
     ...slotRows.filter((r) => bMap.has(r.booking_id)).map((r) => ({ at: r.starts_at as Date, label: (bMap.get(r.booking_id).room_name || "Studio") + ": " + bMap.get(r.booking_id).customer_name, kind: "rental" as const, status: bMap.get(r.booking_id).status as string, href: "/admin/bookings/" + r.booking_id })),
   ].filter((e) => dateStrIn(e.at, tz).startsWith(month));
 }

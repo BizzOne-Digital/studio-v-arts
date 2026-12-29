@@ -13,6 +13,8 @@ import { CATEGORIES, CATEGORY_KEYS, money } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { fmtDate, fmtTime } from "@/lib/time";
 import { offerTerms } from "@/lib/pricing";
+import { loadPublicBatches } from "@/lib/classes";
+import { BatchActions, BatchFacts } from "@/components/site/BatchFacts";
 
 export const metadata: Metadata = {
   title: { absolute: "Studio VM | Own Your Vibe: dance, yoga, creative classes and studio rental" },
@@ -22,9 +24,12 @@ export const metadata: Metadata = {
 const TONE = { move: "move", create: "create", learn: "learn", connect: "connect", rental: "rental" } as const;
 
 export default async function Home() {
-  const [s, services, sessions, offers, gallery, quotes, faqs, team] = await Promise.all([
-    getSettings(), getServices(), getUpcomingSessions(3), getLiveOffers(), getGallery(), getTestimonials(), getFaqs(true), getTeam(),
+  const [s, services, sessions, offers, gallery, quotes, faqs, allTeam, allBatches] = await Promise.all([
+    getSettings(), getServices(), getUpcomingSessions(3), getLiveOffers(), getGallery(), getTestimonials(), getFaqs(true), getTeam(), loadPublicBatches().catch(() => []),
   ]);
+  const team = allTeam.filter((m) => m.showHome);
+  // Featured batches first, then anything open for registration or coming soon.
+  const batches = [...allBatches.filter((b) => b.featured), ...allBatches.filter((b) => !b.featured && (b.cta === "register" || b.cta === "interest"))].slice(0, 3);
   const tz = s.booking.timezone;
   const panels: Panel[] = CATEGORY_KEYS.map((k) => {
     const items = services.filter((x) => x.category === k);
@@ -146,6 +151,25 @@ export default async function Home() {
         <GalleryGrid items={tiles} limit={8} />
         {!gallery.length ? <p className="mt-4 text-sm text-ink/60">Illustrations shown while studio photography is being added.</p> : null}
       </section>
+
+      {batches.length ? (
+        <section className="mx-auto max-w-[88rem] px-5 py-20 sm:px-8">
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+            <SectionHead eyebrow="Now enrolling" title="Join a class this month." italic={["class"]} />
+            <Link href="/register" className="ulink font-semibold text-plum">All classes and registration &rarr;</Link>
+          </div>
+          <ul className="grid gap-6 lg:grid-cols-3">
+            {batches.map((b) => (
+              <li key={b.id} className="rounded-[2rem] border border-plum/15 bg-white/70 p-6">
+                <p className="eyebrow">{b.program}</p>
+                <h3 className="display mt-1 text-3xl">{b.name}</h3>
+                <BatchFacts b={b} stacked className="mt-4" />
+                <BatchActions b={b} className="mt-5" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {team.length ? (
         <section className="mx-auto max-w-[88rem] px-5 pb-24 sm:px-8">

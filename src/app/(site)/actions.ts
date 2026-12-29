@@ -5,6 +5,8 @@ import { clientIp, throttle } from "@/lib/auth";
 import { createClassBooking, createRentalBooking, quoteRental, type SlotInput } from "@/lib/booking";
 import { insert } from "@/lib/db";
 import { notifyContact, notifyNewBooking } from "@/lib/notify";
+import { createRegistration } from "@/lib/classes";
+import { notifyStudioRegistration, sendTemplate } from "@/lib/class-email";
 import { emailConfigured } from "@/lib/settings";
 
 const phone = z.string().trim().min(7, "Enter a phone number we can reach you on.").max(30).regex(/^[0-9+()\-.\s]+$/, "Use digits, spaces and + ( ) - only.");
@@ -79,4 +81,32 @@ export async function submitContact(_prev: ContactState, fd: FormData): Promise<
   await insert("contact_messages", { name: p.data.name, email: p.data.email, phone: p.data.phone, subject: p.data.subject, message: p.data.message, status: "new" });
   const emailed = await notifyContact(p.data).catch(() => false);
   return { ok: true, emailed, message: "Thank you. Your message has been received and our team will reply to your email address." };
+}
+
+export type RegisterState = { ok: boolean; message: string; fields?: FieldErrors; reference?: string; status?: string; emailed?: boolean } | null;
+
+export async function submitRegistration(_prev: RegisterState, fd: FormData): Promise<RegisterState> {
+  if (String(fd.get("website") ?? "")) return { ok: true, message: "Thank you. Your registration has been received." }; // honeypot
+  const raw = Object.fromEntries(fd);
+  const p = z.object({
+    batchId: z.string().uuid(),
+    kind: z.enum(["enrol", "trial", "interest"]).default("enrol"),
+    studentName: z.string().trim().min(2, "Enter the student's full name.").max(100),
+    age: z.string().trim().regex(/^\d{1,3}$/, "Enter the student's age as a number.").transform(Number),
+    guardianName: z.string().trim().max(100).default(""),
+    email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(160),
+    phone,
+    experience: z.string().trim().max(600).default(""),
+    level: z.string().trim().max(60).default(""),
+    notes: z.string().trim().max(600).default(""),
+  }).safeParse(raw);
+  if (!p.success) return { ok: false, message: "Please check the highlighted fields.", fields: flatten(p.error) };
+  if (p.data.age < 18 && p.data.guardianName.length < 2) return { ok: false, message: "Please check the highlighted fields.", fields: { guardianName: "A parent or guardian's name is required for students under 18." } };
+  if (!throttle(`register:${await clientIp()}`, 6, 10 * 60_000)) return { ok: false, message: "Too many requests. Please wait a few minutes and try again." };
+  const r = await createRegistration({ batchId: p.data.batchId, kind: p.data.kind, studentName: p.data.studentName, age: p.data.age, guardianName: p.data.guardianName, email: p.data.email, phone: p.data.phone, experience: p.data.experience, level: p.data.level, notes: p.data.notes });
+  if (!r.ok) return { ok: false, message: r.error, fields: r.field ? { [r.field]: r.error } : undefined };
+  updateTag("registrations");
+  const emailed = await sendTemplate(r.status === "waitlisted" ? "waitlist" : "registration_ack", r.id).catch(() => false);
+  await notifyStudioRegistration(r.id).catch(() => {});
+  return { ok: true, reference: r.reference, status: r.status, emailed, message: r.status === "waitlisted" ? "You are on the waiting list." : r.status === "interested" ? "Thank you for your interest." : "Your registration has been received." };
 }

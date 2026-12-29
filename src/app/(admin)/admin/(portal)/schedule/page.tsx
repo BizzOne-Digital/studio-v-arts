@@ -20,7 +20,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const [events, svcRows, sessRows, blockedRows, booked, teamRows] = await Promise.all([
     loadMonthEvents(month, tz),
     (await col("services")).find({ booking_type: "class", status: { $ne: "archived" } }).sort({ title: 1 }).toArray(),
-    (await col("sessions")).find({ starts_at: { $gt: yesterday() } }).sort({ starts_at: 1 }).limit(100).toArray(),
+    (await col("sessions")).find({ starts_at: { $gt: yesterday() }, batch_id: null }).sort({ starts_at: 1 }).limit(100).toArray(),
     (await col("blocked_dates")).find({}).sort({ date_start: 1 }).toArray(),
     (await col("bookings")).aggregate([{ $match: { session_id: { $ne: null }, status: { $in: ["pending", "confirmed", "completed"] } } }, { $group: { _id: "$session_id", n: { $sum: "$attendees" } } }]).toArray(),
     (await col("team_members")).find({}).sort({ sort_order: 1 }).project({ name: 1 }).toArray(),

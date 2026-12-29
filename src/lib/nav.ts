@@ -7,6 +7,7 @@ export const PAGES = [
   { href: "/pricing", label: "Pricing" },
   { href: "/about", label: "About" },
   { href: "/team", label: "Instructors & Classes" },
+  { href: "/register", label: "Register for Classes" },
   { href: "/gallery", label: "Gallery" },
   { href: "/testimonials", label: "Testimonials" },
   { href: "/faq", label: "FAQ" },
@@ -23,6 +24,6 @@ export const MOBILE_MENU = [
   { href: "/", label: "Home", note: "About, team and gallery", match: ["/", "/about", "/gallery"] },
   { href: "/booking", label: "Book the Studio", note: "Pick a date and your hours", match: ["/booking", "/pricing"] },
   { href: "/studio-rental", label: "Studio Rental", note: "Our rooms, sizes and prices", match: ["/studio-rental"] },
-  { href: "/team", label: "Instructors & Classes", note: "Teachers and class booking", match: ["/team", "/schedule", "/experiences"] },
+  { href: "/team", label: "Instructors & Classes", note: "Teachers and class booking", match: ["/team", "/schedule", "/experiences", "/register"] },
   { href: "/contact", label: "Info & Contact", note: "FAQ, reviews, map and contact", match: ["/contact", "/faq", "/testimonials"] },
 ] as const;

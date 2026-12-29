@@ -4,6 +4,7 @@ import { col } from "@/lib/db";
 import { CATEGORIES, CATEGORY_KEYS, money } from "@/lib/format";
 import { mediaSrc } from "@/lib/media";
 import { moveFeatured, moveRow, saveService, setServiceStatus, toggleFeatured } from "../actions";
+import { duplicateService } from "../class-actions";
 
 export const metadata = { title: "Services" };
 
@@ -31,10 +32,12 @@ export default async function Services({ searchParams }: { searchParams: Promise
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Title" wide><input name="title" required defaultValue={x?.title} className="admin-input" /></Field>
             <Field label="Category"><select name="category" defaultValue={x?.category ?? "move"} className="admin-input">{CATEGORY_KEYS.map((k) => <option key={k} value={k}>{CATEGORIES[k].label}</option>)}</select></Field>
-            <Field label="Booking type" hint="Class = scheduled sessions people book. Rental = studio hire. Enquiry = contact us."><select name="bookingType" defaultValue={x?.booking_type ?? "class"} className="admin-input"><option value="class">Class (scheduled sessions)</option><option value="rental">Studio rental</option><option value="enquiry">Enquiry only</option></select></Field>
+            <Field label="Booking type" hint="Class = one-off sessions people book. Batch registration = ongoing classes with batches, waiting list and monthly fees (create batches under Batches). Rental = studio hire. Enquiry = contact us."><select name="bookingType" defaultValue={x?.booking_type ?? "class"} className="admin-input"><option value="class">Class (scheduled sessions)</option><option value="batch">Batch registration (monthly classes with batches)</option><option value="rental">Studio rental</option><option value="enquiry">Enquiry only</option></select></Field>
             <Field label="Short summary" wide><input name="summary" maxLength={240} defaultValue={x?.summary} className="admin-input" /></Field>
             <Field label="Description" wide><textarea name="description" rows={4} defaultValue={x?.description} className="admin-input" /></Field>
             <Field label="Audience" hint="Only what the owner has confirmed."><input name="audience" defaultValue={x?.audience} className="admin-input" /></Field>
+            <Field label="Skill levels" hint="Beginner, Intermediate, Advanced, or your own."><input name="levels" defaultValue={x?.levels} className="admin-input" /></Field>
+            <Field label="How often" hint="Weekly, twice a week, seasonal..."><input name="frequency" defaultValue={x?.frequency} className="admin-input" /></Field>
             <Field label="Age information"><input name="ageInfo" defaultValue={x?.age_info} className="admin-input" /></Field>
             <Field label="Duration (minutes)"><input name="duration" type="number" min={1} defaultValue={x?.duration_minutes ?? ""} className="admin-input" /></Field>
             <Field label="Price per person (CAD)" hint="Empty = no online price. Classes need a price (here or per session) to be bookable."><input name="price" inputMode="decimal" defaultValue={x?.price_cents != null ? x.price_cents / 100 : ""} className="admin-input" /></Field>
@@ -63,6 +66,7 @@ export default async function Services({ searchParams }: { searchParams: Promise
             <div className="flex flex-wrap gap-2">
               <ActionButton action={moveRow.bind(null, "services", r.id, "up")} title="Move up" className={i === 0 ? "opacity-40" : ""}>&uarr;</ActionButton>
               <ActionButton action={moveRow.bind(null, "services", r.id, "down")} title="Move down">&darr;</ActionButton>
+              <ActionButton action={duplicateService.bind(null, r.id)} title="Copy this program as a new draft">Duplicate</ActionButton>
               <a href={`/admin/services?edit=${r.id}`} className="inline-flex min-h-10 items-center rounded-full border border-plum/30 px-4 text-sm font-semibold text-plum">Edit</a>
               {r.status === "published" ? <ActionButton action={setServiceStatus.bind(null, r.id, "draft")}>Unpublish</ActionButton> : r.status !== "archived" ? <ActionButton action={setServiceStatus.bind(null, r.id, "published")}>Publish</ActionButton> : null}
               {r.status === "archived" ? <ActionButton action={setServiceStatus.bind(null, r.id, "draft")}>Restore</ActionButton> : <ActionButton action={setServiceStatus.bind(null, r.id, "archived")} confirm="Archive this service? It will be hidden publicly.">Archive</ActionButton>}

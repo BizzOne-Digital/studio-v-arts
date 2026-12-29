@@ -9,14 +9,14 @@ export type Service = {
   id: string; slug: string; title: string; summary: string; description: string; category: Category;
   image: string | null; imageAlt: string; audience: string; ageInfo: string; durationMinutes: number | null;
   priceCents: number | null; priceNote: string; instructor: string; capacity: number | null;
-  bookingType: "class" | "rental" | "enquiry"; featuredOrder: number | null; upcoming: number;
+  bookingType: "class" | "batch" | "rental" | "enquiry"; featuredOrder: number | null; upcoming: number; batchLabel: string | null;
 };
 
-const mapService = (r: any, upcoming: number): Service => ({
+const mapService = (r: any, upcoming: number, batchLabel: string | null = null): Service => ({
   id: r.id, slug: r.slug, title: r.title, summary: r.summary, description: r.description, category: r.category,
   image: r.image_url || mediaSrc(r.image_id), imageAlt: r.image_alt, audience: r.audience, ageInfo: r.age_info,
   durationMinutes: r.duration_minutes ?? null, priceCents: r.price_cents ?? null, priceNote: r.price_note, instructor: r.instructor,
-  capacity: r.capacity ?? null, bookingType: r.booking_type, featuredOrder: r.featured_order ?? null, upcoming,
+  capacity: r.capacity ?? null, bookingType: r.booking_type, featuredOrder: r.featured_order ?? null, upcoming, batchLabel,
 });
 
 async function loadServices(): Promise<Service[]> {
@@ -25,7 +25,17 @@ async function loadServices(): Promise<Service[]> {
     (await col("sessions")).aggregate([{ $match: { status: "published", starts_at: { $gt: new Date() } } }, { $group: { _id: "$service_id", n: { $sum: 1 } } }]).toArray(),
   ]);
   const counts = new Map(up.map((x) => [x._id as string, x.n as number]));
-  return rows.map((r) => mapService(r, counts.get(r.id) ?? 0));
+  // Batch programs show Register Now / Join Waitlist / Coming Soon depending on their batches.
+  const labels = new Map<string, string>();
+  if (rows.some((r) => r.booking_type === "batch")) {
+    const { loadPublicBatches } = await import("./classes");
+    for (const b of await loadPublicBatches()) {
+      const rank = (l: string) => (l === "Register now" ? 3 : l === "Join waitlist" ? 2 : l === "Express interest" ? 1 : 0);
+      const cur = labels.get(b.serviceId);
+      if (!cur || rank(b.ctaLabel) > rank(cur)) labels.set(b.serviceId, b.ctaLabel);
+    }
+  }
+  return rows.map((r) => mapService(r, counts.get(r.id) ?? 0, labels.get(r.id) ?? null));
 }
 
 export type PublicSession = {
@@ -70,22 +80,28 @@ async function loadFaqs(homeOnly = false) {
 }
 
 async function loadTeam() {
-  const [rows, svc, sess] = await Promise.all([
+  const [rows, svc, sess, batchRows] = await Promise.all([
     (await col("team_members")).find({ status: "published" }).sort({ sort_order: 1, created_at: 1 }).toArray(),
     (await col("services")).find({ status: "published", booking_type: "class" }).project({ title: 1, instructor: 1 }).toArray(),
     (await col("sessions")).find({ status: "published", starts_at: { $gt: new Date() }, instructor: { $ne: "" } }).project({ service_id: 1, instructor: 1 }).toArray(),
+    (await col("batches")).find({ status: { $in: ["coming_soon", "open", "full", "waitlist_only"] } }).project({ service_id: 1, instructor_id: 1 }).toArray(),
   ]);
+  const allSvc = await (await col("services")).find({ status: "published" }).project({ title: 1 }).toArray();
+  const svcTitle = new Map(allSvc.map((v) => [v.id as string, v.title as string]));
   const key = (v: unknown) => String(v ?? "").trim().toLowerCase();
   const titleOf = new Map(svc.map((v) => [v.id as string, v.title as string]));
   // classes each instructor teaches: the class's default instructor plus any upcoming session they are set on
-  const taught = (name: string) => {
+  const taught = (name: string, id: string, programs: string[]) => {
     const set = new Set<string>();
+    for (const p of programs) if (svcTitle.has(p)) set.add(svcTitle.get(p)!);
+    for (const b of batchRows) if (b.instructor_id === id && svcTitle.has(b.service_id)) set.add(svcTitle.get(b.service_id)!);
     for (const v of svc) if (key(v.instructor) === key(name)) set.add(v.title as string);
     for (const x of sess) if (key(x.instructor) === key(name) && titleOf.has(x.service_id)) set.add(titleOf.get(x.service_id)!);
     return [...set];
   };
   return rows.map((r) => ({
-    id: r.id as string, name: r.name as string, role: r.role as string, bio: r.bio as string, classes: taught(r.name as string),
+    id: r.id as string, name: r.name as string, role: r.role as string, bio: r.bio as string, classes: taught(r.name as string, r.id as string, (r.programs ?? []) as string[]), specializations: (r.specializations ?? "") as string, qualifications: (r.qualifications ?? "") as string,
+    showTeam: r.show_team !== false, showHome: r.show_home !== false,
     image: r.image_url || mediaSrc(r.image_id), imageAlt: (r.image_alt || r.name) as string,
   }));
 }

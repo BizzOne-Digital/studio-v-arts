@@ -10,6 +10,7 @@
     "db:seed": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed.ts",
     "test:engine": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/test-engine.ts",
     "db:seed:demo": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed.ts --demo",
+    "db:kathak": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed-kathak.ts",
     "db:admin": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/create-admin.ts",
     "lint": "eslint .",
     "db:v2": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/v2.ts",

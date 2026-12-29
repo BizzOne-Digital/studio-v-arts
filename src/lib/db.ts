@@ -10,7 +10,7 @@ type G = typeof globalThis & { __mongo?: Promise<{ client: MongoClient; db: Db }
 const g = globalThis as G;
 
 const COLLECTIONS = [
-  "settings", "media", "services", "sessions", "offers", "bookings", "booking_slots", "blocked_dates",
+  "settings", "media", "services", "sessions", "batches", "registrations", "payments", "attendance", "payouts", "email_templates", "offers", "bookings", "booking_slots", "blocked_dates",
   "testimonials", "faqs", "team_members", "gallery_images", "contact_messages", "admin_users", "locks", "stored_uploads",
 ];
 
@@ -34,6 +34,14 @@ export async function ensureIndexes(db: Db) {
     db.collection("booking_slots").createIndex({ active: 1, starts_at: 1 }),
     db.collection("sessions").createIndex({ starts_at: 1 }),
     db.collection("admin_users").createIndex({ email: 1 }, { unique: true }),
+    db.collection("batches").createIndex({ service_id: 1, status: 1 }),
+    db.collection("registrations").createIndex({ reference: 1 }, { unique: true }),
+    db.collection("registrations").createIndex({ batch_id: 1, status: 1 }),
+    db.collection("registrations").createIndex({ email: 1 }),
+    db.collection("payments").createIndex({ registration_id: 1 }),
+    db.collection("payments").createIndex({ paid_on: 1 }),
+    db.collection("attendance").createIndex({ session_id: 1 }),
+    db.collection("sessions").createIndex({ batch_id: 1, starts_at: 1 }),
     db.collection("stored_uploads").createIndex({ folder: 1, filename: 1 }, { unique: true }),
   ]);
 }

@@ -4,6 +4,8 @@ import { Mask, Parallax, Reveal } from "@/components/site/motion";
 import { Photo } from "@/components/site/Photo";
 import Link from "next/link";
 import { getTeam, getUpcomingSessions } from "@/lib/content";
+import { loadPublicBatches } from "@/lib/classes";
+import { BatchActions, BatchFacts } from "@/components/site/BatchFacts";
 import { getSettings } from "@/lib/settings";
 import { fmtDate, fmtTime } from "@/lib/time";
 import { money } from "@/lib/format";
@@ -15,7 +17,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Team() {
-  const [team, sessions, s] = await Promise.all([getTeam(), getUpcomingSessions(12), getSettings()]);
+  const [allTeam, sessions, s, batches] = await Promise.all([getTeam(), getUpcomingSessions(12), getSettings(), loadPublicBatches().catch(() => [])]);
+  const team = allTeam.filter((m) => m.showTeam);
   const tz = s.booking.timezone;
   return (
     <>
@@ -31,12 +34,33 @@ export default async function Team() {
                 <h2 className="display mt-6 text-4xl">{m.name}</h2>
                 {m.role ? <p className="eyebrow mt-2">{m.role}</p> : null}
                 {m.bio ? <p className="mt-4 whitespace-pre-line text-ink/80">{m.bio}</p> : null}
+                {m.specializations ? <p className="mt-3 text-sm"><span className="font-semibold text-plum">Specializes in:</span> {m.specializations}</p> : null}
                 {m.classes.length ? <p className="mt-4 text-sm"><span className="font-semibold text-plum">Teaches:</span> {m.classes.join(", ")}</p> : null}
+                {batches.filter((b) => b.instructorId === m.id).map((b) => (
+                  <div key={b.id} className="mt-5 rounded-2xl border border-plum/15 bg-white/70 p-4">
+                    <p className="font-semibold">{b.program} &middot; {b.name}</p>
+                    <p className="text-sm text-ink/70">{b.schedule}</p>
+                    <BatchActions b={b} className="mt-3" />
+                  </div>
+                ))}
               </Reveal>
             ))}
           </ul>
         )}
       </section>
+      {batches.length ? (
+        <section id="programs" className="mx-auto max-w-5xl px-5 pb-20 sm:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-3"><h2 className="display text-3xl sm:text-4xl">Programs open for registration</h2><Link href="/register" className="ulink font-semibold text-plum">Filter by category, age and level &rarr;</Link></div>
+          <ul className="mt-6 space-y-5">
+            {batches.map((b) => (
+              <li key={b.id} className="rounded-[2rem] border border-plum/15 bg-white/70 p-6">
+                <p className="eyebrow">{b.program}</p><h3 className="display mt-1 text-2xl">{b.name}</h3>
+                <BatchFacts b={b} className="mt-4" /><BatchActions b={b} className="mt-5" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section id="classes" className="mx-auto max-w-5xl px-5 pb-24 sm:px-8">
         <h2 className="display text-3xl sm:text-4xl">Upcoming classes</h2>
         {sessions.length === 0 ? (

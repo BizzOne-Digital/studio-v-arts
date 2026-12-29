@@ -23,7 +23,7 @@ export async function DayBookings({ day, tz }: { day: string; tz: string }) {
       const b = bMap.get(x.booking_id)!;
       return { at: x.starts_at as Date, end: x.ends_at as Date, key: "s" + x.id, title: `${b.room_name || "Studio"}: ${b.customer_name}`, sub: [b.reference, b.category, b.activity, b.customer_phone].filter(Boolean).join(" · "), status: b.status as string, pay: b.payment_status as string, total: b.total_cents as number, href: `/admin/bookings/${b.id}` };
     }),
-    ...sessions.map((x) => ({ at: x.starts_at as Date, end: x.ends_at as Date, key: "c" + x.id, title: `Class: ${titles.get(x.service_id) ?? "Class"}`, sub: `${x.capacity} seats`, status: x.status as string, href: "/admin/schedule" })),
+    ...sessions.map((x) => ({ at: x.starts_at as Date, end: x.ends_at as Date, key: "c" + x.id, title: `Class: ${titles.get(x.service_id) ?? "Class"}`, sub: `${x.capacity} seats`, status: x.status as string, href: x.batch_id ? `/admin/batches/${x.batch_id}` : "/admin/schedule" })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
 
   return (

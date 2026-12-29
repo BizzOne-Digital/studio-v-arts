@@ -11,12 +11,13 @@ export type ServiceView = {
   id: string; slug: string; title: string; summary: string; description: string; category: Category;
   image: string | null; imageAlt: string; audience: string; ageInfo: string; durationMinutes: number | null;
   priceCents: number | null; priceNote: string; instructor: string; capacity: number | null;
-  bookingType: "class" | "rental" | "enquiry"; upcoming: number;
+  bookingType: "class" | "batch" | "rental" | "enquiry"; upcoming: number; batchLabel?: string | null;
 };
 
 const ctaFor = (s: ServiceView) =>
   s.bookingType === "rental" ? { label: "Book the studio", href: "/booking?type=rental" }
   : s.bookingType === "class" && s.upcoming > 0 ? { label: "See times and book", href: `/booking?service=${s.slug}` }
+  : s.bookingType === "batch" ? { label: s.batchLabel === "Express interest" ? "Coming soon: express interest" : s.batchLabel === "Join waitlist" ? "Join the waitlist" : "Register now", href: `/register?service=${s.slug}` }
   : { label: "Ask about this", href: `/contact?topic=${encodeURIComponent(s.title)}` };
 
 function Facts({ s }: { s: ServiceView }) {

@@ -110,7 +110,7 @@ export const saveService = guard(async (fd) => {
     id: z.string().uuid().optional().or(z.literal("")),
     title: z.string().trim().min(2, "Title is required.").max(120),
     category: z.enum(CATEGORY_KEYS as [string, ...string[]]),
-    bookingType: z.enum(["class", "rental", "enquiry"]),
+    bookingType: z.enum(["class", "batch", "rental", "enquiry"]),
     status: z.enum(["draft", "published", "archived"]),
   }).safeParse({ id: str(fd, "id"), title: str(fd, "title"), category: str(fd, "category"), bookingType: str(fd, "bookingType"), status: str(fd, "status") });
   if (!p.success) return bad(zfirst(p.error));
@@ -123,7 +123,7 @@ export const saveService = guard(async (fd) => {
     title: p.data.title, summary: str(fd, "summary").slice(0, 240), description: str(fd, "description").slice(0, 3000), category: p.data.category,
     booking_type: p.data.bookingType, status: p.data.status, audience: str(fd, "audience").slice(0, 160), age_info: str(fd, "ageInfo").slice(0, 80),
     duration_minutes: duration, price_cents: price, price_note: str(fd, "priceNote").slice(0, 120), instructor: str(fd, "instructor").slice(0, 120),
-    capacity, image_alt: str(fd, "imageAlt").slice(0, 200), updated_at: new Date(),
+    capacity, image_alt: str(fd, "imageAlt").slice(0, 200), levels: str(fd, "levels").slice(0, 120), frequency: str(fd, "frequency").slice(0, 80), updated_at: new Date(),
   };
   const c = await col("services");
   if (p.data.id) {
@@ -273,10 +273,29 @@ export const saveFaq = guard(async (fd) => {
 export const saveTeam = guard(async (fd) => {
   const name = str(fd, "name");
   if (name.length < 2) return bad("Name is required.");
-  const status = str(fd, "status") === "published" ? "published" : "draft";
+  const st = str(fd, "status");
+  const status = st === "published" ? "published" : st === "inactive" ? "inactive" : "draft";
   const imageUrl = cleanImageUrl(fd.get("image_url"));
   const id = str(fd, "id");
-  const f: Record<string, unknown> = { name, role: str(fd, "role").slice(0, 120), bio: str(fd, "bio").slice(0, 2000), status, image_alt: str(fd, "imageAlt").slice(0, 200) };
+  const avail: { weekday: number; start: string; end: string }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const d = str(fd, `av_day${i}`), a = str(fd, `av_from${i}`), b = str(fd, `av_to${i}`);
+    if (d === "" && !a && !b) continue;
+    if (!/^[0-6]$/.test(d) || !isTimeStr(a) || !isTimeStr(b) || a >= b) return bad(`Availability row ${i + 1}: choose a day and a start time before the end time.`);
+    avail.push({ weekday: Number(d), start: a, end: b });
+  }
+  const shareType = ["percent", "hourly", "session"].includes(str(fd, "shareType")) ? str(fd, "shareType") : "percent";
+  const shareRaw = num(fd.get("shareValue"));
+  if (shareRaw != null && (Number.isNaN(shareRaw) || shareRaw < 0 || (shareType === "percent" && shareRaw > 100))) return bad("Check the revenue-sharing value (a percentage cannot be above 100).");
+  const left = str(fd, "leftOn");
+  if (left && !isDateStr(left)) return bad("Enter a valid date for when the instructor left, or leave it empty.");
+  const f: Record<string, unknown> = {
+    name, role: str(fd, "role").slice(0, 120), bio: str(fd, "bio").slice(0, 2000), status, image_alt: str(fd, "imageAlt").slice(0, 200),
+    qualifications: str(fd, "qualifications").slice(0, 1000), specializations: str(fd, "specializations").slice(0, 300),
+    programs: fd.getAll("programs").map(String).filter(Boolean), availability: avail,
+    show_home: chk(fd, "showHome"), show_team: chk(fd, "showTeam"),
+    share_type: shareType, share_value: shareRaw == null ? 0 : shareType === "percent" ? shareRaw : Math.round(shareRaw * 100), left_on: left || null,
+  };
   if (id) {
     await upd("team_members", id, f);
     await swapImage("team_members", id, imageUrl);

@@ -28,10 +28,10 @@ async function describe(id: string) {
   return { s, b, what, when };
 }
 
-const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-const paras = (t: string) => t.split(/\n+/).filter(Boolean).map((l) => `<p style="margin:0 0 10px">${esc(l)}</p>`).join("");
+export const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+export const paras = (t: string) => t.split(/\n+/).filter(Boolean).map((l) => `<p style="margin:0 0 10px">${esc(l)}</p>`).join("");
 
-function layout(title: string, rows: [string, string][], blocks: string[]) {
+export function layout(title: string, rows: [string, string][], blocks: string[]) {
   return `<!doctype html><html><body style="margin:0;background:#f6f4ef;font-family:Arial,Helvetica,sans-serif;color:#1c1a17">
 <div style="max-width:560px;margin:0 auto;padding:24px">
 <div style="background:#111;color:#e6cf8b;padding:22px 26px;border-radius:14px 14px 0 0"><div style="font-size:22px;letter-spacing:.04em">${esc(BRAND_FULL)}</div></div>

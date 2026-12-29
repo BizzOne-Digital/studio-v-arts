@@ -7,12 +7,18 @@ const NAV = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/bookings", label: "Bookings" },
   { href: "/admin/schedule", label: "Schedule & availability" },
+  { href: "/admin/classes", label: "Class dashboard" },
+  { href: "/admin/batches", label: "Batches" },
+  { href: "/admin/registrations", label: "Registrations" },
+  { href: "/admin/students", label: "Students" },
+  { href: "/admin/revenue", label: "Revenue & payouts" },
+  { href: "/admin/email-templates", label: "Email templates" },
   { href: "/admin/rooms", label: "Rooms" },
   { href: "/admin/services", label: "Services" },
   { href: "/admin/pricing", label: "Pricing & offers" },
   { href: "/admin/testimonials", label: "Testimonials" },
   { href: "/admin/faqs", label: "FAQs" },
-  { href: "/admin/team", label: "Team" },
+  { href: "/admin/team", label: "Team & instructors" },
   { href: "/admin/gallery", label: "Gallery" },
   { href: "/admin/messages", label: "Messages" },
   { href: "/admin/settings", label: "Website settings" },
@@ -23,10 +29,11 @@ export default async function Portal({ children }: { children: React.ReactNode }
   const counts = {
     p: await (await col("bookings")).countDocuments({ status: "pending" }),
     m: await (await col("contact_messages")).countDocuments({ status: "new" }),
+    r: await (await col("registrations")).countDocuments({ status: "pending" }),
   };
   return (
     <div className="lg:grid lg:grid-cols-[17rem_1fr]">
-      <AdminNav items={NAV} badges={{ "/admin/bookings": counts.p, "/admin/messages": counts.m }} email={admin.email} logout={logout} />
+      <AdminNav items={NAV} badges={{ "/admin/bookings": counts.p, "/admin/messages": counts.m, "/admin/registrations": counts.r }} email={admin.email} logout={logout} />
       <main id="main" className="min-w-0 p-4 sm:p-8 lg:p-10">{children}</main>
     </div>
   );
