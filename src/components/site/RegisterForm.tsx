@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
+import { useFormDraft } from "./useFormDraft";
 import { submitRegistration, type RegisterState } from "@/app/(site)/actions";
 import { cn } from "@/lib/cn";
 import type { PublicPlan } from "@/lib/classes";
@@ -23,6 +24,8 @@ export function RegisterForm({ batchId, mode, levels, plans, taxPct, holdHours, 
   batchId: string; mode: "enrol" | "waitlist" | "interest" | "trial"; levels: string[]; plans: PublicPlan[]; taxPct: number; holdHours: number; minAge: number | null; maxAge: number | null; paymentNote: string;
 }) {
   const [state, action, pending] = useActionState<RegisterState, FormData>(submitRegistration, null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormDraft(formRef, `register-${batchId}-${mode}`, !!state?.ok);
   const [age, setAge] = useState("");
   const [level, setLevel] = useState("");
   const [planId, setPlanId] = useState("");
@@ -66,7 +69,7 @@ export function RegisterForm({ batchId, mode, levels, plans, taxPct, holdHours, 
     );
   }
   return (
-    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} noValidate className="space-y-5">
+    <form ref={formRef} onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} noValidate className="space-y-5">
       {state && !state.ok ? <p role="alert" className="rounded-2xl bg-[#f8e4e9] p-4 text-sm font-medium text-[#7a1530]">{state.message}</p> : null}
       <input type="hidden" name="batchId" value={batchId} />
       <input type="hidden" name="kind" value={kind} />

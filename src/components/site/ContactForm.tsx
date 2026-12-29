@@ -1,5 +1,6 @@
 "use client";
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useRef } from "react";
+import { useFormDraft } from "./useFormDraft";
 import { submitContact, type ContactState } from "@/app/(site)/actions";
 import { cn } from "@/lib/cn";
 
@@ -18,6 +19,8 @@ const input = (bad?: boolean) => cn("w-full min-h-12 rounded-2xl border bg-white
 
 export function ContactForm({ topic }: { topic?: string }) {
   const [state, action, pending] = useActionState<ContactState, FormData>(submitContact, null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormDraft(formRef, "contact", !!state?.ok);
   const f = state?.fields ?? {};
   if (state?.ok) {
     return (
@@ -29,7 +32,7 @@ export function ContactForm({ topic }: { topic?: string }) {
     );
   }
   return (
-    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} noValidate className="space-y-5" aria-describedby={state && !state.ok ? "form-error" : undefined}>
+    <form ref={formRef} onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} noValidate className="space-y-5" aria-describedby={state && !state.ok ? "form-error" : undefined}>
       {state && !state.ok ? <p id="form-error" role="alert" className="rounded-2xl bg-[#f8e4e9] p-4 text-sm font-medium text-[#7a1530]">{state.message}</p> : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field id="c-name" label="Your name" error={f.name}><input id="c-name" name="name" autoComplete="name" required aria-invalid={!!f.name} aria-describedby={f.name ? "c-name-err" : undefined} className={input(!!f.name)} /></Field>

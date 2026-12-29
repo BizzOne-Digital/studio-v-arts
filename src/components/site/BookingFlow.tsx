@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { quoteAction, submitClassBooking, submitRentalBooking, type BookingResult, type FieldErrors } from "@/app/(site)/actions";
 import { cn } from "@/lib/cn";
+import { clearDraft, loadDraft, markRestored, saveDraft } from "@/lib/draft";
 import { HOLD_NOTICE, money } from "@/lib/format";
 import { addDays, fmtDay, fmtRange, fromMinutes, minutesOf, pad, weekdayOf } from "@/lib/time";
 
@@ -186,6 +187,27 @@ export function BookingFlow(p: {
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   const slotLabel = (x: Picked) => `${fmtDay(x.date)}, ${t12(x.start)} to ${t12(fromMinutes(minutesOf(x.start) + x.minutes))}`;
   const addAnother = () => { setPicked(allSlots); setSel(null); setRepeat(0); };
+
+  // Refresh protection: the booking so far (room, dates and times chosen, details typed) is kept for this tab and restored after a refresh.
+  const draftKey = "booking";
+  const draftEmpty = !d.name && !d.email && !d.phone && !d.notes && !d.activity && !allSlots.length && !sessionId && step === 0;
+  useEffect(() => {
+    const s = loadDraft<{ mode: "class" | "rental"; step: number; sessionId: string; roomId: string; month: string; date: string; picked: Picked[]; d: typeof d }>(draftKey);
+    if (!s) { clearDraft(); return; } // a normal visit: any old draft is stale
+    const timer = setTimeout(() => {
+      markRestored(draftKey);
+      setMode(s.mode); setSessionId(s.sessionId); if (s.roomId) setRoomId(s.roomId); setMonth(s.month); setDate(s.date); setPicked(s.picked ?? []); setD(s.d); setStep(Math.min(s.step, 2));
+      if (s.date && s.roomId) loadDay(s.roomId, s.date);
+    }, 0);
+    return () => clearTimeout(timer);
+    // restores once, when the page opens after a refresh
+  }, []);
+  useEffect(() => {
+    if (done) { clearDraft(); return; }
+    if (!draftEmpty) saveDraft(draftKey, { mode, step, sessionId, roomId, month, date, picked: allSlots, d });
+  // allSlots is rebuilt every render, so it is represented by its serialised form
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, step, sessionId, roomId, month, date, JSON.stringify(allSlots), d, done, draftEmpty]);
   // Live price for the chosen times (including weekly repeats), so the cost updates as the start and end change.
   const [est, setEst] = useState<{ key: string; q: Quote } | null>(null);
   const estKey = step === 0 && mode === "rental" && allSlots.length ? JSON.stringify([roomId, allSlots]) : "";
