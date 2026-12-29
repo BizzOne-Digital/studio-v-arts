@@ -63,6 +63,7 @@ const check = (n: string, ok: boolean, extra?: unknown) => { console.log(`${ok ?
     const holds = race.filter((x) => x.ok && x.status === "on_hold").length, wl = race.filter((x) => x.ok && x.status === "waitlisted").length;
     check("6 simultaneous registrations for 1 spot: exactly 1 hold, 5 waiting", holds === 1 && wl === 5, { holds, wl, errs: race.filter((x) => !x.ok) });
   } finally {
+    await (await col("payments")).deleteMany({ batch_id: b.id });
     await (await col("registrations")).deleteMany({ batch_id: b.id });
     await (await col("batches")).deleteOne({ _id: b.id } as any);
     console.log("test data removed");
