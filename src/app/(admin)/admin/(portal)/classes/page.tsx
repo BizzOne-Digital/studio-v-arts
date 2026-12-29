@@ -14,7 +14,7 @@ export default async function ClassDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Active students" value={d.activeStudents} href="/admin/students" />
         <Stat label="New registrations (7 days)" value={d.newRegs} href="/admin/registrations" />
-        <Stat label="Pending registrations" value={d.pending} href="/admin/registrations?status=pending" tone={d.pending ? "warn" : undefined} />
+        <Stat label="Awaiting payment or review" value={d.pending} href="/admin/registrations?status=on_hold" tone={d.pending ? "warn" : undefined} />
         <Stat label="Active batches" value={d.activeBatches} href="/admin/batches" />
         <Stat label="Interested (not yet registered)" value={d.interested} href="/admin/registrations?status=interested" />
         <Stat label="Outstanding payments" value={money(d.outstandingCents)} href="/admin/registrations?status=unpaid" tone={d.outstandingCents ? "warn" : undefined} />

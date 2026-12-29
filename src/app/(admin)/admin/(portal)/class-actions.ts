@@ -3,10 +3,11 @@ import { revalidatePath, updateTag } from "next/cache";
 import { assertAdmin } from "@/lib/auth";
 import { col, insert, lockStudio, tx } from "@/lib/db";
 import {
-  BATCH_STATUSES, classConflict, confirmedCount, createRegistration, generateSessions, parseLevelFees, priceLine, recomputePayment, recordPayment, scheduleText,
-  setRegistrationStatus, syncBatch, transferRegistration, type Sched,
+  BATCH_STATUSES, addCharge, billBatchMonth, classConflict, createRegistration, dueCents, extendHold, generateSessions, holdHoursOf, occupiedCount, parseFeePlans, parseLevelFees, priceLine,
+  rebalanceBatch, recomputePayment, recordPayment, scheduleText, setRegistrationStatus, syncBatch, transferRegistration, type Sched,
 } from "@/lib/classes";
-import { sendTemplate } from "@/lib/class-email";
+import { checkMinReached, sendHoldNotices, sendTemplate } from "@/lib/class-email";
+import { money } from "@/lib/format";
 import { TEMPLATE_DEFS } from "@/lib/class-email";
 import { slugify } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
@@ -65,25 +66,31 @@ export async function saveBatch(_p: FormState, fd: FormData) {
     if ((offerStarts && !isDateStr(offerStarts)) || (offerEnds && !isDateStr(offerEnds)) || (offerStarts && offerEnds && offerStarts > offerEnds)) return bad("Check the offer start and end dates.");
     const opens = str(fd, "regOpens"), closes = str(fd, "regCloses");
     if ((opens && !isDateStr(opens)) || (closes && !isDateStr(closes))) return bad("Check the registration opening and closing dates.");
+    const feePlansText = String(fd.get("feePlans") ?? "");
+    const feePlans = parseFeePlans(feePlansText);
+    if (feePlansText.split("\n").filter((l) => l.trim()).length !== feePlans.length) return bad("Check the fee plans. Each line must be: Plan name | Level (or All) | amount | month, session or package | classes (optional).");
+    const holdHours = intOrNull(fd, "holdHours") ?? 24;
+    if (holdHours < 1 || holdHours > 336) return bad("The payment hold must be between 1 and 336 hours.");
     const instrId = str(fd, "instructorId");
     const inst: any = instrId ? await (await col("team_members")).findOne({ _id: instrId } as any) : null;
     const fields: Record<string, unknown> = {
       service_id: serviceId, name, instructor_id: inst?.id ?? null, instructor_name: inst?.name ?? str(fd, "instructorName"),
       audience: str(fd, "audience").slice(0, 120), min_age: intOrNull(fd, "minAge"), max_age: intOrNull(fd, "maxAge"), level: str(fd, "level").slice(0, 60),
       schedule, capacity, min_students: minStudents, status, description: str(fd, "description").slice(0, 2000),
-      fee_cents: fee, fee_per: per, package_sessions: intOrNull(fd, "packageSessions"), fee_note: str(fd, "feeNote").slice(0, 160), level_fees: parseLevelFees(str(fd, "levelFees")),
-      offer: offerPrice != null ? { title: str(fd, "offerTitle").slice(0, 80) || "Introductory offer", price_cents: offerPrice, per: str(fd, "offerPer") || "package", sessions: intOrNull(fd, "offerSessions"), starts_on: offerStarts || null, ends_on: offerEnds || null } : null,
+      fee_plans: feePlans, levels_text: str(fd, "levelsText").slice(0, 200), hold_hours: holdHours, fee_cents: fee, fee_per: per, package_sessions: intOrNull(fd, "packageSessions"), fee_note: str(fd, "feeNote").slice(0, 160), level_fees: parseLevelFees(str(fd, "levelFees")),
+      offer: offerPrice != null ? { title: str(fd, "offerTitle").slice(0, 80) || "Introductory offer", price_cents: offerPrice, per: "month", sessions: intOrNull(fd, "offerSessions"), starts_on: offerStarts || null, ends_on: offerEnds || null } : null,
       trial_enabled: chk(fd, "trial"), trial_cents: cents(fd.get("trialPrice")) ?? 0, registration_opens: opens || null, registration_closes: closes || null,
       featured_home: chk(fd, "featured"), updated_at: new Date(),
     };
     if (id) {
       const cur: any = await (await col("batches")).findOne({ _id: id } as any);
       if (!cur) return bad("Batch not found.");
-      if (capacity < (await confirmedCount(id))) return bad("Capacity cannot be lower than the number of confirmed students.");
+      if (capacity < (await occupiedCount(id))) return bad("Capacity cannot be lower than the number of students who are confirmed or on hold.");
       fields.start_date = startDate || null;
       fields.start_confirmed = startDate ? cur.start_confirmed && cur.start_date === startDate : false;
       await (await col("batches")).updateOne({ _id: id } as any, { $set: fields });
-      await tx(async (ses) => { await lockStudio(ses); await syncBatch(id, ses); });
+      await rebalanceBatch(id); // a higher capacity or an opened batch gives spots to the waiting list
+      await sendHoldNotices().catch(() => 0);
       return ok("Batch saved.");
     }
     const b = await insert("batches", { ...fields, start_date: startDate || null, start_confirmed: false, auto_closed: false, sort_order: Date.now() });
@@ -142,7 +149,7 @@ export async function confirmStart(batchId: string, _p: FormState, fd: FormData)
       msg += g.ok ? ` ${g.created} class session${g.created === 1 ? "" : "s"} created${g.skipped.length ? `; skipped because of clashes: ${g.skipped.join(", ")}` : ""}.` : ` Sessions not created: ${g.error}`;
     }
     if (chk(fd, "notify")) {
-      const regs = await (await col("registrations")).find({ batch_id: batchId, status: { $in: ["pending", "confirmed"] }, kind: { $ne: "interest" } }).toArray();
+      const regs = await (await col("registrations")).find({ batch_id: batchId, status: { $in: ["on_hold", "pending", "confirmed"] }, kind: { $ne: "interest" } }).toArray();
       let sent = 0;
       for (const r of regs) if (await sendTemplate("batch_start", r.id).catch(() => false)) sent++;
       msg += ` Emailed ${sent} of ${regs.length} student${regs.length === 1 ? "" : "s"}.`;
@@ -165,7 +172,7 @@ export async function emailBatch(batchId: string, _p: FormState, fd: FormData) {
     if (subject.length < 3 || message.length < 5) return bad("Write a subject and a message.");
     const group = str(fd, "group");
     const q: any = { batch_id: batchId };
-    if (group === "all") q.status = { $in: ["pending", "confirmed", "waitlisted"] }; else q.status = group;
+    if (group === "all") q.status = { $in: ["on_hold", "pending", "confirmed", "waitlisted"] }; else q.status = group;
     const regs = await (await col("registrations")).find(q).toArray();
     // one separate email per person, so nobody sees anyone else's address
     const seen = new Set<string>();
@@ -296,16 +303,18 @@ export async function setRegStatus(id: string, next: string, _p: FormState, _fd:
     const r = await setRegistrationStatus(id, next);
     if (!r.ok) return bad(r.error);
     let mailed = "";
-    if (next === "confirmed") mailed = (await sendTemplate("registration_confirmed", id).catch(() => false)) ? " Confirmation email sent." : " (No email sent.)";
+    if (next === "confirmed") { mailed = (await sendTemplate("registration_confirmed", id).catch(() => false)) ? " Confirmation email sent." : " (No email sent.)"; await checkMinReached(r.batchId).catch(() => false); }
     if (next === "waitlisted") mailed = (await sendTemplate("waitlist", id).catch(() => false)) ? " Waiting list email sent." : "";
-    return ok(`Marked ${next}.${mailed}`);
+    if (next === "on_hold") mailed = (await sendTemplate("registration_hold", id).catch(() => false)) ? " Payment instructions emailed." : "";
+    const sent = await sendHoldNotices().catch(() => 0);
+    return ok(`Marked ${next.replace("_", " ")}.${mailed}${r.promoted.length ? ` ${r.promoted.length} waiting-list student${r.promoted.length === 1 ? " was" : "s were"} offered the freed spot (${sent} emailed).` : ""}`);
   });
 }
 
 export async function addRegistration(_p: FormState, fd: FormData) {
   return run(async () => {
     const status = str(fd, "status");
-    if (!["pending", "confirmed", "waitlisted"].includes(status)) return bad("Choose a status.");
+    if (!["on_hold", "pending", "confirmed", "waitlisted"].includes(status)) return bad("Choose a status.");
     const age = intOrNull(fd, "age");
     const r = await createRegistration({
       batchId: str(fd, "batchId"), kind: "enrol", studentName: str(fd, "studentName"), age, guardianName: str(fd, "guardianName"), email: str(fd, "email").toLowerCase(),
@@ -313,7 +322,8 @@ export async function addRegistration(_p: FormState, fd: FormData) {
     });
     if (!r.ok) return bad(r.error);
     if (!/^\S+@\S+\.\S+$/.test(str(fd, "email"))) return bad("Enter a valid email address.");
-    if (chk(fd, "email_student")) await sendTemplate(status === "confirmed" ? "registration_confirmed" : status === "waitlisted" ? "waitlist" : "registration_ack", r.id).catch(() => false);
+    if (chk(fd, "email_student")) await sendTemplate(status === "confirmed" ? "registration_confirmed" : status === "waitlisted" ? "waitlist" : status === "on_hold" ? "registration_hold" : "registration_ack", r.id).catch(() => false);
+    if (status === "confirmed") await checkMinReached(str(fd, "batchId")).catch(() => false);
     return ok(`Added ${str(fd, "studentName")} (${r.reference}) as ${status}.`);
   });
 }
@@ -321,6 +331,7 @@ export async function addRegistration(_p: FormState, fd: FormData) {
 export async function transferReg(id: string, _p: FormState, fd: FormData) {
   return run(async () => {
     const r = await transferRegistration(id, str(fd, "toBatchId"));
+    if (r.ok) { await sendHoldNotices().catch(() => 0); await checkMinReached(str(fd, "toBatchId")).catch(() => false); }
     return r.ok ? ok("Student transferred.") : bad(r.error);
   });
 }
@@ -343,9 +354,10 @@ export async function recordPaymentAction(id: string, _p: FormState, fd: FormDat
     const kind = str(fd, "kind") === "refund" ? "refund" : "payment";
     const r = await recordPayment(id, { amountCents: amount, method: str(fd, "method") || "Interac e-Transfer", kind, note: str(fd, "note").slice(0, 200), date });
     if (!r.ok) return bad(r.error);
+    const reg0: any = await (await col("registrations")).findOne({ _id: id } as any);
+    if (reg0) await checkMinReached(reg0.batch_id).catch(() => false);
     let mailed = "";
     if (kind === "payment" && chk(fd, "email")) {
-      const { money } = await import("@/lib/format");
       mailed = (await sendTemplate("payment_confirmation", id, { amount_paid: money(amount), receipt: r.receipt }).catch(() => false)) ? " Receipt emailed." : " (Receipt email not sent.)";
     }
     return ok(`${kind === "refund" ? "Refund" : "Payment"} recorded. Receipt ${r.receipt}.${mailed}`);
@@ -362,6 +374,95 @@ export async function requestPayment(id: string, _p: FormState, _fd: FormData) {
 
 export async function sendPaymentReminder(id: string, _p: FormState, _fd: FormData) {
   return run(async () => ((await sendTemplate("payment_reminder", id).catch(() => false)) ? ok("Reminder emailed.") : bad("Email could not be sent (check the email settings).")));
+}
+
+/** Verify the Interac e-Transfer: records the payment, confirms the registration, and emails the confirmation with the receipt. */
+export async function verifyPayment(id: string, _p: FormState, fd: FormData) {
+  return run(async () => {
+    const amount = cents(fd.get("amount"));
+    const date = str(fd, "date");
+    if (amount == null || amount <= 0 || !isDateStr(date)) return bad("Enter the amount received and the date it arrived.");
+    const reg: any = await (await col("registrations")).findOne({ _id: id } as any);
+    if (!reg) return bad("Registration not found.");
+    const wasConfirmed = reg.status === "confirmed";
+    if (!wasConfirmed) {
+      const c = await setRegistrationStatus(id, "confirmed");
+      if (!c.ok) return bad(`${c.error} The payment was not recorded.`);
+    }
+    const p = await recordPayment(id, { amountCents: amount, method: str(fd, "method") || "Interac e-Transfer", kind: "payment", note: str(fd, "note").slice(0, 200), date });
+    if (!p.ok) return bad(`The registration was confirmed, but the payment could not be recorded: ${p.error}`);
+    await checkMinReached(reg.batch_id).catch(() => false);
+    let mailed = "";
+    if (chk(fd, "email")) mailed = (await sendTemplate(wasConfirmed ? "payment_confirmation" : "registration_confirmed", id, { amount_paid: money(amount), receipt: p.receipt }).catch(() => false)) ? " Confirmation and receipt emailed." : " (Email not sent. Check the email settings.)";
+    await sendHoldNotices().catch(() => 0);
+    const after: any = await (await col("registrations")).findOne({ _id: id } as any);
+    const bal = Math.max(0, dueCents(after) - (after?.paid_cents ?? 0));
+    return ok(`${wasConfirmed ? "Payment recorded" : "Payment verified and registration confirmed"}. Receipt ${p.receipt}.${bal > 0 ? ` Balance remaining: ${money(bal)}.` : ""}${mailed}`);
+  });
+}
+
+export async function extendHoldAction(id: string, _p: FormState, fd: FormData) {
+  return run(async () => {
+    const hours = intOrNull(fd, "hours") ?? 0;
+    const r = await extendHold(id, hours);
+    if (!r.ok) return bad(r.error);
+    if (chk(fd, "notify")) await sendTemplate("registration_hold", id).catch(() => false);
+    return ok(`Hold extended: the spot is held for ${hours} more hour${hours === 1 ? "" : "s"}.`);
+  });
+}
+
+/** Charges the next month (or any extra fee) to one student without re-registering. */
+export async function addChargeAction(regId: string, _p: FormState, fd: FormData) {
+  return run(async () => {
+    const label = str(fd, "label"), dueOn = str(fd, "dueOn"), amount = cents(fd.get("amount"));
+    if (amount == null) return bad("Enter the amount (before tax).");
+    const r = await addCharge(regId, { label, cents: amount, dueOn });
+    if (!r.ok) return bad(r.error);
+    const sent = chk(fd, "notify") ? await sendTemplate("monthly_fee", regId, { charge_label: label, due_date: dueOn }).catch(() => false) : false;
+    return ok(`Charge added.${chk(fd, "notify") ? (sent ? " Payment request emailed." : " (Email not sent.)") : ""}`);
+  });
+}
+
+/** Bills every confirmed student in a batch for the month, at each student's own plan fee. */
+export async function billMonthAction(batchId: string, _p: FormState, fd: FormData) {
+  return run(async () => {
+    const label = str(fd, "label"), dueOn = str(fd, "dueOn");
+    const r = await billBatchMonth(batchId, label, dueOn);
+    if (!r.ok) return bad(r.error);
+    let sent = 0;
+    if (chk(fd, "notify")) for (const id of r.billed) if (await sendTemplate("monthly_fee", id, { charge_label: label, due_date: dueOn }).catch(() => false)) sent++;
+    return ok(`Billed ${r.billed.length} student${r.billed.length === 1 ? "" : "s"} for ${label}${chk(fd, "notify") ? ` (${sent} emailed)` : ""}.${r.skipped.length ? ` Skipped: ${r.skipped.join("; ")}.` : ""}`);
+  });
+}
+
+/** Reminds everyone in the batch who still owes money. */
+export async function remindOutstanding(batchId: string, _p: FormState, _fd: FormData) {
+  return run(async () => {
+    const regs = await (await col("registrations")).find({ batch_id: batchId, status: { $in: ["confirmed", "on_hold"] }, kind: { $ne: "interest" }, inactive: { $ne: true } }).toArray();
+    let due = 0, sent = 0;
+    for (const r of regs) {
+      if (dueCents(r) - (r.paid_cents ?? 0) <= 0) continue;
+      due++;
+      if (await sendTemplate("payment_reminder", r.id).catch(() => false)) sent++;
+    }
+    return due ? ok(`${sent} of ${due} reminder${due === 1 ? "" : "s"} emailed.`) : ok("Nobody in this batch has an outstanding balance.");
+  });
+}
+
+/** The minimum was not reached: tell every confirmed student they can keep their place or take a full refund (refunds are recorded on each student's page). */
+export async function batchCannotStart(batchId: string, _p: FormState, _fd: FormData) {
+  return run(async () => {
+    const regs = await (await col("registrations")).find({ batch_id: batchId, status: "confirmed", kind: { $ne: "interest" } }).toArray();
+    if (!regs.length) return bad("No confirmed students to notify.");
+    const seen = new Set<string>();
+    let sent = 0;
+    for (const r of regs) {
+      if (seen.has(r.email + r.student_name_lc)) continue;
+      seen.add(r.email + r.student_name_lc);
+      if (await sendTemplate("batch_not_starting", r.id).catch(() => false)) sent++;
+    }
+    return ok(`Emailed ${sent} of ${regs.length} student${regs.length === 1 ? "" : "s"} about keeping their place or a full refund. When someone asks for a refund, record it on their page under Record a payment or refund.`);
+  });
 }
 
 /* ---------------- payouts + templates ---------------- */

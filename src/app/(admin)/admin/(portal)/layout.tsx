@@ -1,4 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
+import { releaseExpiredClassHolds } from "@/lib/classes";
+import { sendHoldNotices } from "@/lib/class-email";
 import { col } from "@/lib/db";
 import { logout } from "../auth-actions";
 import { AdminNav } from "./AdminNav";
@@ -26,10 +28,13 @@ const NAV = [
 
 export default async function Portal({ children }: { children: React.ReactNode }) {
   const admin = await requireAdmin();
+  // Class payment holds that ran out are released and their spots offered to the waiting list (like rental holds, whenever the admin panel is opened).
+  await releaseExpiredClassHolds().catch(() => 0);
+  await sendHoldNotices().catch(() => 0);
   const counts = {
     p: await (await col("bookings")).countDocuments({ status: "pending" }),
     m: await (await col("contact_messages")).countDocuments({ status: "new" }),
-    r: await (await col("registrations")).countDocuments({ status: "pending" }),
+    r: await (await col("registrations")).countDocuments({ status: { $in: ["pending", "on_hold"] } }),
   };
   return (
     <div className="lg:grid lg:grid-cols-[17rem_1fr]">

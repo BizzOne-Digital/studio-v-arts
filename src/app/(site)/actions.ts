@@ -6,7 +6,7 @@ import { createClassBooking, createRentalBooking, quoteRental, type SlotInput } 
 import { insert } from "@/lib/db";
 import { notifyContact, notifyNewBooking } from "@/lib/notify";
 import { createRegistration } from "@/lib/classes";
-import { notifyStudioRegistration, sendTemplate } from "@/lib/class-email";
+import { notifyStudioRegistration, sendHoldNotices, sendTemplate, varsFor } from "@/lib/class-email";
 import { emailConfigured } from "@/lib/settings";
 
 const phone = z.string().trim().min(7, "Enter a phone number we can reach you on.").max(30).regex(/^[0-9+()\-.\s]+$/, "Use digits, spaces and + ( ) - only.");
@@ -83,7 +83,8 @@ export async function submitContact(_prev: ContactState, fd: FormData): Promise<
   return { ok: true, emailed, message: "Thank you. Your message has been received and our team will reply to your email address." };
 }
 
-export type RegisterState = { ok: boolean; message: string; fields?: FieldErrors; reference?: string; status?: string; emailed?: boolean } | null;
+export type RegisterPayment = { amount: string; interacEmail: string; instructions: string; holdUntil: string; plan: string; fee: string; feeAfter: string };
+export type RegisterState = { ok: boolean; message: string; fields?: FieldErrors; reference?: string; status?: string; emailed?: boolean; payment?: RegisterPayment } | null;
 
 export async function submitRegistration(_prev: RegisterState, fd: FormData): Promise<RegisterState> {
   if (String(fd.get("website") ?? "")) return { ok: true, message: "Thank you. Your registration has been received." }; // honeypot
@@ -98,15 +99,25 @@ export async function submitRegistration(_prev: RegisterState, fd: FormData): Pr
     phone,
     experience: z.string().trim().max(600).default(""),
     level: z.string().trim().max(60).default(""),
+    planId: z.string().trim().max(80).default(""),
     notes: z.string().trim().max(600).default(""),
   }).safeParse(raw);
   if (!p.success) return { ok: false, message: "Please check the highlighted fields.", fields: flatten(p.error) };
   if (p.data.age < 18 && p.data.guardianName.length < 2) return { ok: false, message: "Please check the highlighted fields.", fields: { guardianName: "A parent or guardian's name is required for students under 18." } };
   if (!throttle(`register:${await clientIp()}`, 6, 10 * 60_000)) return { ok: false, message: "Too many requests. Please wait a few minutes and try again." };
-  const r = await createRegistration({ batchId: p.data.batchId, kind: p.data.kind, studentName: p.data.studentName, age: p.data.age, guardianName: p.data.guardianName, email: p.data.email, phone: p.data.phone, experience: p.data.experience, level: p.data.level, notes: p.data.notes });
+  const r = await createRegistration({ batchId: p.data.batchId, kind: p.data.kind, studentName: p.data.studentName, age: p.data.age, guardianName: p.data.guardianName, email: p.data.email, phone: p.data.phone, experience: p.data.experience, level: p.data.level, planId: p.data.planId || undefined, notes: p.data.notes });
   if (!r.ok) return { ok: false, message: r.error, fields: r.field ? { [r.field]: r.error } : undefined };
   updateTag("registrations");
-  const emailed = await sendTemplate(r.status === "waitlisted" ? "waitlist" : "registration_ack", r.id).catch(() => false);
+  await sendHoldNotices().catch(() => 0);
+  const emailed = await sendTemplate(r.status === "waitlisted" ? "waitlist" : r.status === "on_hold" ? "registration_hold" : "registration_ack", r.id).catch(() => false);
   await notifyStudioRegistration(r.id).catch(() => {});
-  return { ok: true, reference: r.reference, status: r.status, emailed, message: r.status === "waitlisted" ? "You are on the waiting list." : r.status === "interested" ? "Thank you for your interest." : "Your registration has been received." };
+  let payment: RegisterPayment | undefined;
+  if (r.status === "on_hold") {
+    const v = await varsFor(r.id).catch(() => null);
+    if (v) payment = { amount: v.vars.balance, interacEmail: v.vars.interac_email, instructions: v.vars.payment_instructions, holdUntil: v.vars.hold_until, plan: v.vars.plan, fee: v.vars.fee, feeAfter: v.vars.fee_after };
+  }
+  return {
+    ok: true, reference: r.reference, status: r.status, emailed, payment,
+    message: r.status === "waitlisted" ? "You are on the waiting list." : r.status === "interested" ? "Thank you for your interest." : r.status === "on_hold" ? "Your spot is on hold." : "Your registration has been received.",
+  };
 }

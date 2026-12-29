@@ -74,7 +74,7 @@ export async function dashboardStats() {
   const bn = new Map(batches.map((b) => [b.id as string, b.name as string]));
   return {
     month, activeStudents: students.size, newRegs: regs.filter((r) => now.getTime() - r.created_at.getTime() < 7 * 86_400_000 && r.kind !== "interest").length,
-    pending: regs.filter((r) => r.status === "pending").length, interested: regs.filter((r) => r.status === "interested").length,
+    pending: regs.filter((r) => r.status === "pending" || r.status === "on_hold").length, onHold: regs.filter((r) => r.status === "on_hold").length, interested: regs.filter((r) => r.status === "interested").length,
     activeBatches: active.length, nearFull: near.map((b) => ({ id: b.id as string, name: b.name as string, n: per.get(b.id) ?? 0, cap: b.capacity as number })),
     waitlist: [...wait.entries()].map(([id, n]) => ({ id, name: bn.get(id) ?? "", n })), upcoming: sessions.map((x) => ({ id: x.id as string, when: fmtDateTime(x.starts_at, tz), batch: bn.get(x.batch_id) ?? "", batchId: x.batch_id as string })),
     outstandingCents: outstanding, report: rep,

@@ -16,7 +16,7 @@ export function AddRegistrationForm({ batches, batchId }: { batches: { id: strin
         <Field label="Phone"><input name="phone" className="admin-input" /></Field>
         <Field label="Level (optional)"><input name="level" className="admin-input" /></Field>
         <Field label="Previous experience" wide><input name="experience" className="admin-input" /></Field>
-        <Field label="Add as"><select name="status" defaultValue="confirmed" className="admin-input"><option value="confirmed">Confirmed</option><option value="pending">Pending</option><option value="waitlisted">Waitlisted</option></select></Field>
+        <Field label="Add as"><select name="status" defaultValue="confirmed" className="admin-input"><option value="confirmed">Confirmed (payment already received)</option><option value="on_hold">On hold, awaiting payment</option><option value="pending">Pending</option><option value="waitlisted">Waitlisted</option></select></Field>
         <Check name="email_student" label="Email the student about this" defaultChecked />
       </div>
     </AdminForm>

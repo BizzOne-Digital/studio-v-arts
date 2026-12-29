@@ -27,7 +27,7 @@ export default async function Batches() {
           <Link key={b.id} href={`/admin/batches/${b.id}`} className="block rounded-3xl border border-plum/10 bg-white p-5 hover:shadow-md">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="font-semibold">{allSvc.get(b.service_id) ?? svc.get(b.service_id)} &middot; {b.name} <Badge v={b.status === "open" ? "published" : b.status === "draft" ? "draft" : b.status === "full" ? "cancelled" : "pending"} /> <span className="text-sm font-normal text-ink/60">{BATCH_LABEL[b.status]}</span></p>
-              <p className="text-sm font-semibold text-plum">{n(b.id, "confirmed")}/{b.capacity} confirmed &middot; {n(b.id, "pending")} pending &middot; {n(b.id, "waitlisted")} waiting</p>
+              <p className="text-sm font-semibold text-plum">{n(b.id, "confirmed")}/{b.capacity} confirmed &middot; {n(b.id, "on_hold")} on hold &middot; {n(b.id, "waitlisted")} waiting</p>
             </div>
             <p className="mt-1 text-sm text-ink/70">{scheduleText(b.schedule)} &middot; {b.instructor_name || "No instructor yet"} &middot; {b.start_confirmed ? `Starts ${b.start_date}` : "Start date to be confirmed"}</p>
           </Link>

@@ -3,14 +3,15 @@ import { notFound } from "next/navigation";
 import { ActionButton, AdminForm, Check, Field } from "@/components/admin/ui";
 import { Badge, Card, Empty, Title } from "@/components/admin/server-ui";
 import { col } from "@/lib/db";
-import { dueCents, priceLine, scheduleText } from "@/lib/classes";
+import { REG_LABEL, dueCents, priceLine, regularMonthlyCents, scheduleText } from "@/lib/classes";
 import { money } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { dateStrIn, fmtDateTime } from "@/lib/time";
-import { recordPaymentAction, requestPayment, saveRegMeta, sendPaymentReminder, setRegStatus, transferReg } from "../../class-actions";
+import { addChargeAction, extendHoldAction, recordPaymentAction, requestPayment, saveRegMeta, sendPaymentReminder, setRegStatus, transferReg, verifyPayment } from "../../class-actions";
 
 export const metadata = { title: "Registration" };
 export const dynamic = "force-dynamic";
+const clock = () => Date.now();
 
 export default async function RegistrationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,13 +34,18 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
   const am = new Map(att.map((a) => [a.session_id as string, a.present as boolean]));
   const due = dueCents(r), bal = Math.max(0, due - (r.paid_cents ?? 0));
   const dollars = (c: number | null | undefined) => (c ? String(c / 100) : "");
+  const today = dateStrIn(new Date(), tz);
+  const charges: any[] = r.charges ?? [];
+  const nextFee = b ? regularMonthlyCents(r, b) : null;
+  const holdLeftH = r.status === "on_hold" && r.hold_expires_at ? Math.max(0, (new Date(r.hold_expires_at).getTime() - clock()) / 3_600_000) : null;
+  const awaiting = r.status === "on_hold" || r.status === "released" || r.status === "pending" || r.status === "waitlisted";
   return (
     <>
       <Title title={r.student_name} sub={`${r.reference} · ${sv.get(r.service_id) ?? ""} · ${b?.name ?? ""}`} action={<Link href="/admin/registrations" className="underline">&larr; All registrations</Link>} />
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
           <Card title="Student">
-            <div className="flex flex-wrap items-center gap-3"><Badge v={r.status === "waitlisted" || r.status === "interested" ? "pending" : r.status} /> <strong>{r.status}</strong> <span className="text-sm text-ink/60">Payment:</span> <Badge v={r.payment_status} /></div>
+            <div className="flex flex-wrap items-center gap-3"><Badge v={r.status === "waitlisted" || r.status === "interested" ? "pending" : r.status} /> <strong>{REG_LABEL[r.status] ?? r.status}</strong> <span className="text-sm text-ink/60">Payment:</span> <Badge v={r.payment_status} /></div>
             <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
               <div><dt className="eyebrow">Age</dt><dd className="mt-1">{r.age ?? "-"}</dd></div>
               <div><dt className="eyebrow">Parent or guardian</dt><dd className="mt-1">{r.guardian_name || "-"}</dd></div>
@@ -47,20 +53,65 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
               <div><dt className="eyebrow">Phone</dt><dd className="mt-1"><a className="underline" href={`tel:${r.phone}`}>{r.phone}</a></dd></div>
               <div><dt className="eyebrow">Batch</dt><dd className="mt-1">{b ? <Link className="underline" href={`/admin/batches/${b.id}`}>{b.name}</Link> : "-"}<br /><span className="text-xs text-ink/60">{scheduleText(b?.schedule)}</span></dd></div>
               <div><dt className="eyebrow">Level</dt><dd className="mt-1">{r.level || "-"}</dd></div>
+              <div><dt className="eyebrow">Fee plan</dt><dd className="mt-1">{r.price_snapshot?.planName || r.price_snapshot?.label || "-"}{r.price_snapshot?.offer && r.price_snapshot?.regularCents != null ? <span className="block text-xs text-ink/60">Regular fee from month 2: {money(r.price_snapshot.regularCents)}</span> : null}</dd></div>
               <div className="sm:col-span-2"><dt className="eyebrow">Previous experience</dt><dd className="mt-1 whitespace-pre-line">{r.experience || "-"}</dd></div>
               <div className="sm:col-span-2"><dt className="eyebrow">Notes from the student</dt><dd className="mt-1 whitespace-pre-line">{r.notes || "-"}</dd></div>
               <div><dt className="eyebrow">Registered</dt><dd className="mt-1">{fmtDateTime(r.created_at, tz)}</dd></div>
               <div><dt className="eyebrow">Fee at registration</dt><dd className="mt-1">{priceLine(r.price_snapshot)}{r.price_snapshot?.offer ? " (offer)" : ""}</dd></div>
             </dl>
+            {r.status === "on_hold" ? (
+              <p className={"mt-5 rounded-2xl p-4 text-sm " + ((holdLeftH ?? 0) < 4 ? "bg-[#f8e4e9] text-[#7a1530]" : "bg-champagne-soft text-[#5c4515]")}>
+                <strong>On hold, awaiting Interac payment.</strong> The spot is held until {fmtDateTime(r.hold_expires_at, tz)} ({holdLeftH != null && holdLeftH >= 1 ? `${Math.floor(holdLeftH)} hours left` : "less than an hour left"}). After that it is released automatically and offered to the waiting list.
+              </p>
+            ) : null}
+            {r.status === "released" ? <p className="mt-5 rounded-2xl bg-sand p-4 text-sm">The payment hold expired{r.release_reason === "admin" ? " (released by the studio)" : ""}. If the money arrived late, verify it below. This works only while the batch still has a free spot.</p> : null}
             <div className="mt-6 flex flex-wrap gap-2 border-t border-plum/10 pt-5">
-              {r.status !== "confirmed" && r.status !== "cancelled" ? <ActionButton action={setRegStatus.bind(null, id, "confirmed")} className="!bg-plum !text-white">Confirm place</ActionButton> : null}
+              {r.status !== "confirmed" && r.status !== "cancelled" ? <ActionButton action={setRegStatus.bind(null, id, "confirmed")} confirm={(r.paid_cents ?? 0) > 0 ? undefined : "No payment is recorded. Confirm this place without payment? To confirm with payment, use 'Verify payment and confirm' below."}>Confirm without payment</ActionButton> : null}
+              {r.status !== "on_hold" && r.status !== "confirmed" && r.status !== "cancelled" && r.status !== "released" ? <ActionButton action={setRegStatus.bind(null, id, "on_hold")}>Hold a spot (payment window)</ActionButton> : null}
+              {r.status === "on_hold" ? <ActionButton action={setRegStatus.bind(null, id, "released")} confirm="Release this hold now? The spot goes to the waiting list.">Release hold now</ActionButton> : null}
               {r.status !== "waitlisted" && r.status !== "cancelled" ? <ActionButton action={setRegStatus.bind(null, id, "waitlisted")}>Move to waiting list</ActionButton> : null}
               {r.status !== "cancelled" ? <ActionButton action={setRegStatus.bind(null, id, "cancelled")} confirm="Cancel this registration? The spot is freed.">Cancel registration</ActionButton> : <ActionButton action={setRegStatus.bind(null, id, "pending")}>Reopen</ActionButton>}
             </div>
           </Card>
 
+          {awaiting && r.kind !== "interest" ? (
+            <Card title="Verify payment and confirm">
+              <p className="mb-4 text-sm text-ink/70">Check that the Interac e-Transfer with reference <strong>{r.reference}</strong> has arrived, then confirm. This records the payment, confirms the place, and emails the student the confirmation and receipt.</p>
+              <AdminForm action={verifyPayment.bind(null, id)} submitLabel="Verify payment and confirm">
+                <div className="grid gap-4 sm:grid-cols-4">
+                  <Field label="Amount received (CAD)"><input name="amount" inputMode="decimal" required defaultValue={bal ? String(bal / 100) : ""} className="admin-input" /></Field>
+                  <Field label="Date received"><input name="date" type="date" required defaultValue={today} className="admin-input" /></Field>
+                  <Field label="Method"><input name="method" defaultValue="Interac e-Transfer" className="admin-input" /></Field>
+                  <Field label="Note"><input name="note" className="admin-input" /></Field>
+                  <Check name="email" label="Email the confirmation and receipt" defaultChecked />
+                </div>
+              </AdminForm>
+              {r.status === "on_hold" || r.status === "released" ? (
+                <div className="mt-6 border-t border-plum/10 pt-5">
+                  <AdminForm action={extendHoldAction.bind(null, id)} submitLabel="Extend hold">
+                    <p className="text-sm font-semibold text-plum">Give more time to pay</p>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <Field label="Hold the spot for (hours from now)"><input name="hours" type="number" min={1} max={336} required defaultValue={24} className="admin-input" /></Field>
+                      <Check name="notify" label="Email the payment instructions again" />
+                    </div>
+                  </AdminForm>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
+
           <Card title="Payments">
             <p className="text-sm">Amount due <strong>{money(due)}</strong> {r.price_snapshot?.taxRatePct ? <span className="text-ink/60">(includes {r.price_snapshot.taxRatePct}% tax)</span> : null} · Received <strong>{money(r.paid_cents ?? 0)}</strong> · Balance <strong>{money(bal)}</strong></p>
+            {charges.length ? (
+              <div className="mt-4">
+                <p className="text-sm font-semibold text-plum">Charges</p>
+                <ul className="mt-1 divide-y divide-plum/10 text-sm">
+                  <li className="flex justify-between py-2"><span>First fee ({r.price_snapshot?.offer ? "launch offer" : r.price_snapshot?.planName || "registration"})</span><span>{money(r.custom_price_cents ?? r.price_snapshot?.cents ?? 0)}</span></li>
+                  {charges.map((c) => <li key={c.id} className="flex justify-between py-2"><span>{c.label} <span className="text-xs text-ink/60">due {c.due_on}{bal > 0 && c.due_on < today ? " (overdue)" : ""}</span></span><span>{money(c.cents)}</span></li>)}
+                </ul>
+                <p className="mt-1 text-xs text-ink/60">Amounts above are before tax.</p>
+              </div>
+            ) : null}
             {pays.length === 0 ? <div className="mt-4"><Empty>No payments recorded.</Empty></div> : (
               <ul className="mt-4 divide-y divide-plum/10 text-sm">
                 {pays.map((p) => (
@@ -75,9 +126,23 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
               <ActionButton action={requestPayment.bind(null, id)} confirm={`Email a payment request for ${money(bal)}?`}>Email payment request</ActionButton>
               <ActionButton action={sendPaymentReminder.bind(null, id)}>Send reminder</ActionButton>
             </div>
+            {r.status === "confirmed" ? (
+              <div className="mt-6 border-t border-plum/10 pt-5">
+                <AdminForm action={addChargeAction.bind(null, id)} submitLabel="Add charge" resetOnSuccess>
+                  <p className="text-sm font-semibold text-plum">Charge the next month (no re-registration needed)</p>
+                  <div className="grid gap-4 sm:grid-cols-4">
+                    <Field label="For"><input name="label" required placeholder="February 2027" className="admin-input" /></Field>
+                    <Field label="Amount before tax (CAD)"><input name="amount" inputMode="decimal" required defaultValue={nextFee != null ? String(nextFee / 100) : ""} className="admin-input" /></Field>
+                    <Field label="Payment due"><input name="dueOn" type="date" required className="admin-input" /></Field>
+                    <Check name="notify" label="Email the payment request" defaultChecked />
+                  </div>
+                </AdminForm>
+              </div>
+            ) : null}
             <div className="mt-6 border-t border-plum/10 pt-5">
               <AdminForm action={recordPaymentAction.bind(null, id)} submitLabel="Record" resetOnSuccess>
                 <p className="text-sm font-semibold text-plum">Record a payment or refund</p>
+                <p className="text-xs text-ink/60">Partial payments, extra payments and refunds are all supported. To keep money as credit instead of refunding it, enter it under &lsquo;Credit applied&rsquo; in Discounts and notes; it reduces what is owed.</p>
                 <div className="grid gap-4 sm:grid-cols-4">
                   <Field label="Amount (CAD)"><input name="amount" inputMode="decimal" required defaultValue={bal ? String(bal / 100) : ""} className="admin-input" /></Field>
                   <Field label="Type"><select name="kind" className="admin-input"><option value="payment">Payment received</option><option value="refund">Refund</option></select></Field>

@@ -12,7 +12,12 @@ export const BATCH_STATUSES = ["draft", "coming_soon", "open", "full", "waitlist
 export const BATCH_LABEL: Record<string, string> = {
   draft: "Draft", coming_soon: "Coming soon", open: "Registrations open", full: "Batch full", waitlist_only: "Waitlist only", paused: "Paused", archived: "Archived",
 };
-export const REG_STATUSES = ["pending", "confirmed", "waitlisted", "cancelled", "interested"] as const;
+export const REG_STATUSES = ["on_hold", "pending", "confirmed", "waitlisted", "cancelled", "released", "interested"] as const;
+export const REG_LABEL: Record<string, string> = {
+  on_hold: "On hold - awaiting payment", pending: "Pending", confirmed: "Confirmed", waitlisted: "Waiting list", cancelled: "Cancelled", released: "Released (hold expired)", interested: "Interested",
+};
+export const DEFAULT_HOLD_HOURS = 24;
+export const holdHoursOf = (b: any) => { const h = Number(b?.hold_hours); return Number.isFinite(h) && h >= 1 && h <= 336 ? Math.round(h) : DEFAULT_HOLD_HOURS; };
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export type Sched = { weekday: number; start: string; end: string };
 export type Per = "month" | "session" | "package";
@@ -25,8 +30,15 @@ export const fmtLongDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDat
 
 /* ---------- pricing ---------- */
 
-export type PriceSnap = { label: string; cents: number; per: Per; sessions: number | null; offer: boolean; taxRatePct: number; level: string };
+export type PriceSnap = {
+  label: string; cents: number; per: Per; sessions: number | null; offer: boolean; taxRatePct: number; level: string;
+  /** Fee plan chosen at registration, and what it costs from the second month on (before tax). */
+  planName?: string; regularCents?: number | null; regularSessions?: number | null;
+};
 type LevelFee = { level: string; cents: number; per: Per };
+export type FeePlan = { id: string; name: string; level: string; cents: number; per: Per; sessions: number | null };
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 
 /** Parses "Beginner | 60 | month" lines. */
 export function parseLevelFees(text: string): LevelFee[] {
@@ -35,20 +47,71 @@ export function parseLevelFees(text: string): LevelFee[] {
 }
 export const levelFeesText = (l: LevelFee[] | undefined) => (l ?? []).map((x) => `${x.level} | ${x.cents / 100} | ${x.per}`).join("\n");
 
-/** The price a new registration pays today. An expired promotion falls back to the regular fee on its own. */
-export function priceFor(b: any, level: string, today: string, taxRatePct: number): PriceSnap | null {
-  const lf: LevelFee | undefined = (b.level_fees ?? []).find((x: LevelFee) => x.level === level);
+/** Fee plans, one per line: Plan name | Level (or All) | amount | month, session or package | classes (optional). */
+export function parseFeePlans(text: string): FeePlan[] {
+  const seen = new Set<string>();
+  const out: FeePlan[] = [];
+  for (const line of text.split("\n")) {
+    const p = line.split("|").map((x) => x.trim());
+    if (!p[0] || p[2] === undefined || p[2] === "" || Number.isNaN(Number(p[2])) || Number(p[2]) < 0) continue;
+    const level = !p[1] || p[1].toLowerCase() === "all" ? "All" : p[1];
+    let id = slug(`${p[0]}-${level}`);
+    while (seen.has(id)) id += "-2";
+    seen.add(id);
+    const n = Number(p[4]);
+    out.push({ id, name: p[0], level, cents: Math.round(Number(p[2]) * 100), per: (["month", "session", "package"].includes(p[3]) ? p[3] : "month") as Per, sessions: Number.isInteger(n) && n > 0 ? n : null });
+  }
+  return out;
+}
+export const feePlansText = (l: FeePlan[] | undefined) => (l ?? []).map((x) => `${x.name} | ${x.level} | ${x.cents / 100} | ${x.per}${x.sessions ? ` | ${x.sessions}` : ""}`).join("\n");
+
+/** All fee plans of a batch. Batches created before fee plans existed keep working: their level fees and regular fee become plans. */
+export function plansOf(b: any): FeePlan[] {
+  if (b.fee_plans?.length) return b.fee_plans as FeePlan[];
+  const out: FeePlan[] = (b.level_fees ?? []).map((x: LevelFee) => ({ id: slug(x.level), name: `${x.level} fee`, level: x.level, cents: x.cents, per: x.per, sessions: null }));
+  if (b.fee_cents != null) out.push({ id: "regular", name: "Regular fee", level: "All", cents: b.fee_cents, per: (b.fee_per as Per) || "month", sessions: b.package_sessions ?? null });
+  return out;
+}
+/** Skill levels a student can choose from. */
+export function levelsOf(b: any): string[] {
+  const set = new Set<string>();
+  for (const l of String(b.levels_text ?? "").split(",")) if (l.trim()) set.add(l.trim());
+  for (const p of plansOf(b)) if (p.level !== "All") set.add(p.level);
+  return [...set];
+}
+const planFits = (p: FeePlan, level: string) => p.level === "All" || p.level.toLowerCase() === level.toLowerCase();
+export function pickPlan(plans: FeePlan[], level: string, planId?: string): FeePlan | undefined {
+  if (planId) { const p = plans.find((x) => x.id === planId); return p && planFits(p, level) ? p : undefined; }
+  return plans.find((x) => x.level !== "All" && planFits(x, level)) ?? plans.find((x) => x.level === "All");
+}
+
+const money0 = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+export const planLine = (p: { cents: number; per: Per; sessions: number | null }) => `${money0(p.cents)} ${PER_LABEL[p.per]}${p.sessions ? ` (${p.sessions} classes)` : ""}`;
+
+/**
+ * The price a new registration pays today. A launch offer covers the first month of a monthly plan only; the regular plan fee follows from the
+ * second month. An expired offer falls back to the regular fee on its own.
+ */
+export function priceFor(b: any, level: string, today: string, taxRatePct: number, planId?: string): PriceSnap | null {
+  const plans = plansOf(b);
+  const plan = pickPlan(plans, level, planId);
   const o = b.offer;
   const live = o && o.price_cents != null && (!o.starts_on || today >= o.starts_on) && (!o.ends_on || today <= o.ends_on);
-  if (live) return { label: o.title || "Introductory offer", cents: o.price_cents, per: (o.per as Per) || "package", sessions: o.sessions ?? null, offer: true, taxRatePct, level };
-  const cents = lf?.cents ?? b.fee_cents;
-  if (cents == null) return null;
-  return { label: lf?.level ? `${lf.level} fee` : "Regular fee", cents, per: lf?.per ?? (b.fee_per as Per) ?? "month", sessions: b.package_sessions ?? null, offer: false, taxRatePct, level };
+  const monthly = !plan || plan.per === "month";
+  const common = { taxRatePct, level, planName: plan?.name ?? "", regularCents: plan && plan.per === "month" ? plan.cents : null, regularSessions: plan?.sessions ?? null };
+  if (live && monthly) return { label: o.title || "Introductory offer", cents: o.price_cents, per: "month", sessions: o.sessions ?? null, offer: true, ...common };
+  if (!plan) return null;
+  return { label: plan.name, cents: plan.cents, per: plan.per, sessions: plan.sessions, offer: false, ...common };
 }
-export const priceLine = (p: PriceSnap | null) => (p ? `$${(p.cents / 100).toFixed(p.cents % 100 ? 2 : 0)} ${p.sessions && p.per === "package" ? `for ${p.sessions} classes` : PER_LABEL[p.per]}` : "Fee to be confirmed");
+export const priceLine = (p: PriceSnap | null) => {
+  if (!p) return "Fee to be confirmed";
+  if (p.offer) return `${money0(p.cents)} for the first month${p.sessions ? ` (${p.sessions} classes)` : ""}`;
+  return p.sessions && p.per === "package" ? `${money0(p.cents)} for ${p.sessions} classes` : planLine(p);
+};
 
+/** What is owed in total: the first fee plus any later monthly or extra charges, less discount and credit, plus tax. */
 export const dueCents = (r: any) => {
-  const base = r.custom_price_cents ?? r.price_snapshot?.cents ?? 0;
+  const base = (r.custom_price_cents ?? r.price_snapshot?.cents ?? 0) + (r.charges ?? []).reduce((a: number, c: any) => a + (c.cents ?? 0), 0);
   const net = Math.max(0, base - (r.discount_cents ?? 0) - (r.credit_cents ?? 0));
   return Math.round(net * (1 + (r.price_snapshot?.taxRatePct ?? 0) / 100));
 };
@@ -58,6 +121,17 @@ export const payStatus = (due: number, paid: number, hadRefund: boolean) => (pai
 
 export async function confirmedCount(batchId: string, ses?: ClientSession) {
   return (await col("registrations")).countDocuments({ batch_id: batchId, status: "confirmed", kind: { $ne: "interest" } }, { session: ses });
+}
+/** Confirmed students plus live 24 hour holds: everyone who currently has a place. Expired holds do not count. */
+export const occupiesFilter = (now = new Date()) => ({ kind: { $ne: "interest" }, $or: [{ status: "confirmed" }, { status: "on_hold", hold_expires_at: { $gt: now } }] });
+export async function occupiedCount(batchId: string, ses?: ClientSession, excludeId?: string) {
+  const q: any = { batch_id: batchId, ...occupiesFilter() };
+  if (excludeId) q._id = { $ne: excludeId };
+  return (await col("registrations")).countDocuments(q, { session: ses });
+}
+/** Registrations that are confirmed and fully paid: this is what the batch minimum is measured against. */
+export async function paidCount(batchId: string, ses?: ClientSession) {
+  return (await col("registrations")).countDocuments({ batch_id: batchId, status: "confirmed", kind: { $ne: "interest" }, payment_status: "paid" }, { session: ses });
 }
 
 export type BatchCta = "register" | "waitlist" | "interest" | "closed";
@@ -77,10 +151,31 @@ export type PublicBatch = {
   id: string; serviceId: string; serviceSlug: string; program: string; category: string; name: string; instructor: string; instructorId: string | null;
   audience: string; minAge: number | null; maxAge: number | null; level: string; levels: string[]; schedule: string; startDate: string | null; startConfirmed: boolean;
   price: string; priceNote: string; offerNote: string; spotsLeft: number; capacity: number; status: string; statusLabel: string;
-  cta: BatchCta; ctaLabel: string; trial: string | null; image: string | null; featured: boolean; description: string;
+  cta: BatchCta; ctaLabel: string; trial: string | null; image: string | null; featured: boolean; description: string; minStudents: number;
+  /** Complete fee structure for the listing and registration pages. */
+  fees: { offer: string | null; plans: PublicPlan[]; taxNote: string; holdHours: number };
 };
+export type PublicPlan = { id: string; name: string; level: string; line: string; regularCents: number; sessions: number | null; per: Per; firstCents: number | null; firstLine: string; thenLine: string; offer: boolean };
+
+/** Everything a family needs to see about the cost of a batch: the launch offer, each fee plan, and what it costs after the first month. */
+export function feeStructure(b: any, today: string, taxRatePct: number): { offer: string | null; plans: PublicPlan[] } {
+  const plans = plansOf(b);
+  const o = b.offer;
+  const live = o && o.price_cents != null && (!o.starts_on || today >= o.starts_on) && (!o.ends_on || today <= o.ends_on);
+  const out: PublicPlan[] = plans.map((p) => {
+    const snap = priceFor(b, p.level === "All" ? "" : p.level, today, taxRatePct, p.id);
+    const first = snap ?? null;
+    return {
+      id: p.id, name: p.name, level: p.level, line: planLine(p), regularCents: p.cents, sessions: p.sessions, per: p.per, firstCents: first ? first.cents : null, firstLine: first ? priceLine(first) : planLine(p),
+      thenLine: first?.offer ? `then ${planLine(p)}` : "", offer: !!first?.offer,
+    };
+  });
+  const offer = live ? `${o.title || "Introductory offer"}: ${money0(o.price_cents)} for your first month${o.sessions ? ` (${o.sessions} classes)` : ""}${plans.some((p) => p.per === "month") ? ", then the regular monthly fee for your plan" : ""}${o.ends_on ? `. Offer ends ${fmtLongDate(o.ends_on)}.` : "."}` : null;
+  return { offer, plans: out };
+}
 
 export async function loadPublicBatches(filter: { serviceId?: string; instructorId?: string } = {}): Promise<PublicBatch[]> {
+  await releaseExpiredClassHolds().catch(() => 0);
   const s = await getSettings();
   const today = dateStrIn(new Date(), s.booking.timezone);
   const q: any = { status: { $in: ["coming_soon", "open", "full", "waitlist_only", "paused"] } };
@@ -90,7 +185,7 @@ export async function loadPublicBatches(filter: { serviceId?: string; instructor
   if (!rows.length) return [];
   const [svcs, counts] = await Promise.all([
     (await col("services")).find({ _id: { $in: [...new Set(rows.map((r) => r.service_id))] }, status: "published" } as any).toArray(),
-    (await col("registrations")).aggregate([{ $match: { status: "confirmed", kind: { $ne: "interest" } } }, { $group: { _id: "$batch_id", n: { $sum: 1 } } }]).toArray(),
+    (await col("registrations")).aggregate([{ $match: occupiesFilter() }, { $group: { _id: "$batch_id", n: { $sum: 1 } } }]).toArray(),
   ]);
   const sv = new Map(svcs.map((x) => [x.id as string, x]));
   const cm = new Map(counts.map((x) => [x._id as string, x.n as number]));
@@ -101,18 +196,21 @@ export async function loadPublicBatches(filter: { serviceId?: string; instructor
     if (!svc) continue;
     const conf = cm.get(b.id) ?? 0;
     const c = ctaOf(b, conf, today);
-    const p = priceFor(b, b.level_fees?.[0]?.level ?? "", today, taxRate);
-    const reg = (b.level_fees?.length ? b.fee_cents : null) ?? b.fee_cents;
-    const regular = reg != null ? `$${(reg / 100).toFixed(reg % 100 ? 2 : 0)} ${PER_LABEL[b.fee_per || "month"]}` : (b.level_fees?.length ? "Fee depends on level" : "");
+    const fs = feeStructure(b, today, taxRate);
+    const plans = plansOf(b);
+    const p = priceFor(b, "", today, taxRate) ?? (plans[0] ? priceFor(b, plans[0].level === "All" ? "" : plans[0].level, today, taxRate, plans[0].id) : null);
+    const lowest = plans.length ? plans.reduce((a, x) => (x.cents < a.cents ? x : a)) : null;
+    const regular = !lowest ? "" : plans.length > 1 ? `From ${planLine(lowest)}` : planLine(lowest);
     out.push({
       id: b.id, serviceId: svc.id, serviceSlug: svc.slug, program: svc.title, category: svc.category, name: b.name, instructor: b.instructor_name || svc.instructor || "",
       instructorId: b.instructor_id ?? null, audience: b.audience || svc.audience || "", minAge: b.min_age ?? null, maxAge: b.max_age ?? null, level: b.level || "",
-      levels: (b.level_fees ?? []).map((x: LevelFee) => x.level), schedule: scheduleText(b.schedule),
-      startDate: b.start_date ?? null, startConfirmed: !!b.start_confirmed, price: p?.offer ? priceLine(p) : (b.level_fees?.length ? "Fee depends on level" : regular || priceLine(p)),
-      priceNote: b.fee_note || "", offerNote: p?.offer ? `${p.label}${b.offer?.ends_on ? `, until ${fmtLongDate(b.offer.ends_on)}` : ""}${regular ? `. Regular fee: ${regular}` : ""}` : "",
+      levels: levelsOf(b), schedule: scheduleText(b.schedule),
+      startDate: b.start_date ?? null, startConfirmed: !!b.start_confirmed, price: p?.offer ? priceLine(p) : regular || priceLine(p),
+      priceNote: b.fee_note || "", offerNote: fs.offer ?? "",
+      fees: { offer: fs.offer, plans: fs.plans, taxNote: taxRate ? `Prices are before ${taxRate}% tax, which is added at checkout.` : "", holdHours: holdHoursOf(b) },
       spotsLeft: Math.max(0, b.capacity - conf), capacity: b.capacity, status: b.status, statusLabel: BATCH_LABEL[b.status], cta: c.cta, ctaLabel: c.label,
       trial: b.trial_enabled ? (b.trial_cents ? `Trial class $${(b.trial_cents / 100).toFixed(0)}` : "Free trial class") : null,
-      image: svc.image_url || null, featured: !!b.featured_home, description: svc.summary || "",
+      minStudents: b.min_students ?? 1, image: svc.image_url || null, featured: !!b.featured_home, description: svc.summary || "",
     });
   }
   return out;
@@ -130,12 +228,17 @@ async function newRef(ses: ClientSession) {
 
 export type RegInput = {
   batchId: string; kind: "enrol" | "trial" | "interest"; studentName: string; age: number | null; guardianName: string; email: string; phone: string;
-  experience: string; level: string; notes: string; adminAdded?: boolean; status?: string;
+  experience: string; level: string; planId?: string; notes: string; adminAdded?: boolean; status?: string;
 };
-type RegResult = { ok: true; id: string; reference: string; status: string; batchName: string } | { ok: false; error: string; field?: string };
+type RegResult = { ok: true; id: string; reference: string; status: string; batchName: string; holdUntil: Date | null } | { ok: false; error: string; field?: string };
 
-/** Creates a registration. Everything runs under the studio lock so two people cannot take the same last spot. */
+/**
+ * Creates a registration. Everything runs under the studio lock so two people cannot take the same last spot.
+ * A new enrolment is put On Hold for the batch's payment window (24 hours by default) and keeps its spot until the studio verifies the Interac
+ * payment. When the batch is full the student joins the waiting list instead.
+ */
 export async function createRegistration(i: RegInput): Promise<RegResult> {
+  await releaseExpiredClassHolds().catch(() => 0);
   const s = await getSettings();
   const today = dateStrIn(new Date(), s.booking.timezone);
   const taxRate = s.booking.tax.enabled ? s.booking.tax.ratePct : 0;
@@ -143,8 +246,8 @@ export async function createRegistration(i: RegInput): Promise<RegResult> {
     await lockStudio(ses);
     const b: any = await (await col("batches")).findOne({ _id: i.batchId } as any, { session: ses });
     if (!b || b.status === "draft" || b.status === "archived") return { ok: false, error: "This batch is not available." };
-    const conf = await confirmedCount(b.id, ses);
-    const c = ctaOf(b, conf, today);
+    const occ = await occupiedCount(b.id, ses);
+    const c = ctaOf(b, occ, today);
     if (!i.adminAdded) {
       if (i.kind === "interest" ? c.cta === "closed" && b.status !== "paused" : false) return { ok: false, error: "Registration is closed for this batch." };
       if (i.kind !== "interest" && c.cta === "interest") return { ok: false, error: "Registration has not opened yet. You can express interest instead." };
@@ -152,59 +255,150 @@ export async function createRegistration(i: RegInput): Promise<RegResult> {
       if (i.age != null && ((b.min_age != null && i.age < b.min_age) || (b.max_age != null && i.age > b.max_age)))
         return { ok: false, error: `This batch is for ages ${b.min_age ?? 0}${b.max_age ? " to " + b.max_age : "+"}.`, field: "age" };
     }
+    // Fee plan and level: required whenever the batch has them, so the price is never guessed.
+    const plans = plansOf(b);
+    const levels = levelsOf(b);
+    let level = i.level;
+    if (i.kind === "enrol" && !i.adminAdded) {
+      if (levels.length && !levels.some((l) => l.toLowerCase() === level.toLowerCase())) return { ok: false, error: "Please choose the skill level.", field: "level" };
+      if (plans.length && !pickPlan(plans, level, i.planId)) return { ok: false, error: "Please choose a fee plan.", field: "plan" };
+    }
+    if (levels.length) level = levels.find((l) => l.toLowerCase() === level.toLowerCase()) ?? level;
     const emailL = i.email.toLowerCase(), nameL = i.studentName.trim().toLowerCase();
-    const dupe = await (await col("registrations")).findOne({ batch_id: b.id, email: emailL, student_name_lc: nameL, status: { $ne: "cancelled" }, kind: i.kind === "interest" ? "interest" : { $ne: "interest" } }, { session: ses });
+    const dupe = await (await col("registrations")).findOne({ batch_id: b.id, email: emailL, student_name_lc: nameL, status: { $nin: ["cancelled", "released"] }, kind: i.kind === "interest" ? "interest" : { $ne: "interest" } }, { session: ses });
     if (dupe) return { ok: false, error: `${i.studentName} is already registered for this batch (reference ${dupe.reference}).`, field: "studentName" };
-    const status = i.kind === "interest" ? "interested" : i.status ?? (c.cta === "waitlist" ? "waitlisted" : "pending");
-    if (status === "confirmed" && conf >= b.capacity) return { ok: false, error: "This batch is full. Increase its capacity or use the waiting list." };
-    const price = priceFor(b, i.level, today, taxRate);
+    const isFull = occ >= b.capacity;
+    const status = i.kind === "interest" ? "interested" : i.kind === "trial" ? "pending" : i.status ?? (c.cta === "waitlist" || isFull ? "waitlisted" : "on_hold");
+    if ((status === "confirmed" || status === "on_hold") && isFull) return { ok: false, error: "This batch is full. Increase its capacity or use the waiting list." };
+    const price = priceFor(b, level, today, taxRate, i.planId);
     const now = new Date();
+    const holdUntil = status === "on_hold" ? new Date(now.getTime() + holdHoursOf(b) * 3_600_000) : null;
     const reference = await newRef(ses);
     const r = await insert("registrations", {
       reference, kind: i.kind, batch_id: b.id, service_id: b.service_id, student_name: i.studentName.trim(), student_name_lc: nameL, age: i.age, guardian_name: i.guardianName.trim(),
-      email: emailL, phone: i.phone.trim(), experience: i.experience.trim(), level: i.level, notes: i.notes.trim(), status, payment_status: "unpaid",
-      price_snapshot: i.kind === "trial" ? { label: "Trial class", cents: b.trial_cents ?? 0, per: "session", sessions: 1, offer: false, taxRatePct: taxRate, level: i.level } : price,
-      custom_price_cents: null, discount_cents: 0, credit_cents: 0, paid_cents: 0, internal_notes: "", status_changed_at: now, updated_at: now,
+      email: emailL, phone: i.phone.trim(), experience: i.experience.trim(), level, plan_id: price && i.planId ? i.planId : null, notes: i.notes.trim(), status, payment_status: "unpaid",
+      price_snapshot: i.kind === "trial" ? { label: "Trial class", cents: b.trial_cents ?? 0, per: "session", sessions: 1, offer: false, taxRatePct: taxRate, level } : price,
+      charges: [], hold_expires_at: holdUntil, custom_price_cents: null, discount_cents: 0, credit_cents: 0, paid_cents: 0, internal_notes: "", status_changed_at: now, updated_at: now,
     }, ses);
-    if (status === "confirmed") await syncBatch(b.id, ses);
-    return { ok: true, id: r.id, reference, status, batchName: b.name };
+    await syncBatch(b.id, ses);
+    return { ok: true, id: r.id, reference, status, batchName: b.name, holdUntil };
   });
 }
 
-/** Closes a batch when confirmed students reach capacity, and reopens it if a spot frees up (only if the system closed it). */
+/** Closes a batch when everyone holding a place reaches capacity, and reopens it if a spot frees up (only if the system closed it). */
 export async function syncBatch(batchId: string, ses: ClientSession) {
   const bc = await col("batches");
   const b: any = await bc.findOne({ _id: batchId } as any, { session: ses });
   if (!b) return;
-  const conf = await confirmedCount(batchId, ses);
-  if (b.status === "open" && conf >= b.capacity) await bc.updateOne({ _id: batchId } as any, { $set: { status: "full", auto_closed: true } }, { session: ses });
-  else if (b.status === "full" && b.auto_closed && conf < b.capacity) await bc.updateOne({ _id: batchId } as any, { $set: { status: "open", auto_closed: false } }, { session: ses });
+  const occ = await occupiedCount(batchId, ses);
+  if (b.status === "open" && occ >= b.capacity) await bc.updateOne({ _id: batchId } as any, { $set: { status: "full", auto_closed: true } }, { session: ses });
+  else if (b.status === "full" && b.auto_closed && occ < b.capacity) await bc.updateOne({ _id: batchId } as any, { $set: { status: "open", auto_closed: false } }, { session: ses });
+}
+
+/**
+ * Offers each free spot to the next person on the waiting list (oldest first). They get a fresh payment hold and a notice email.
+ * Runs inside the studio lock. Only batches that are open, or were closed by the system at capacity, hand out spots.
+ */
+export async function promoteWaitlist(batchId: string, ses: ClientSession): Promise<string[]> {
+  const b: any = await (await col("batches")).findOne({ _id: batchId } as any, { session: ses });
+  if (!b || !(b.status === "open" || (b.status === "full" && b.auto_closed))) return [];
+  const rc = await col("registrations");
+  let free = b.capacity - (await occupiedCount(batchId, ses));
+  const promoted: string[] = [];
+  while (free > 0) {
+    const next: any = await rc.findOne({ batch_id: batchId, status: "waitlisted", kind: { $nin: ["interest", "trial"] } }, { sort: { created_at: 1 }, session: ses });
+    if (!next) break;
+    const now = new Date();
+    await rc.updateOne({ _id: next.id } as any, { $set: { status: "on_hold", hold_expires_at: new Date(now.getTime() + holdHoursOf(b) * 3_600_000), status_changed_at: now, updated_at: now, pending_notice: "waitlist_spot" } }, { session: ses });
+    promoted.push(next.id);
+    free--;
+  }
+  return promoted;
+}
+
+/**
+ * Releases On Hold registrations whose payment window has run out and offers the freed spots to the waiting list.
+ * Cheap enough to run whenever batches are listed or the admin panel is opened. The students are emailed afterwards (see sendHoldNotices).
+ */
+export async function releaseExpiredClassHolds(): Promise<number> {
+  const now = new Date();
+  if (!(await (await col("registrations")).findOne({ status: "on_hold", hold_expires_at: { $lte: now } }))) return 0;
+  return tx(async (ses) => {
+    await lockStudio(ses);
+    const rc = await col("registrations");
+    const due = await rc.find({ status: "on_hold", hold_expires_at: { $lte: now } }, { session: ses }).toArray();
+    const batches = new Set<string>();
+    for (const r of due) {
+      await rc.updateOne({ _id: r.id } as any, { $set: { status: "released", release_reason: "expired", status_changed_at: now, updated_at: now, pending_notice: "hold_expired" } }, { session: ses });
+      batches.add(r.batch_id);
+    }
+    for (const id of batches) { await promoteWaitlist(id, ses); await syncBatch(id, ses); }
+    return due.length;
+  });
+}
+
+/** Frees the places after a cancellation, transfer or capacity change: gives them to the waiting list and reopens the batch if needed. */
+export async function rebalanceBatch(batchId: string): Promise<string[]> {
+  return tx(async (ses) => {
+    await lockStudio(ses);
+    const promoted = await promoteWaitlist(batchId, ses);
+    await syncBatch(batchId, ses);
+    return promoted;
+  });
 }
 
 type R<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
-export async function setRegistrationStatus(id: string, next: string): Promise<R<{ prev: string; batchId: string }>> {
-  if (!["pending", "confirmed", "waitlisted", "cancelled"].includes(next)) return fail("Unknown status.");
+const SET_STATUSES = ["on_hold", "pending", "confirmed", "waitlisted", "cancelled", "released"];
+
+export async function setRegistrationStatus(id: string, next: string): Promise<R<{ prev: string; batchId: string; promoted: string[] }>> {
+  if (!SET_STATUSES.includes(next)) return fail("Unknown status.");
   return tx(async (ses) => {
     await lockStudio(ses);
     const rc = await col("registrations");
     const r: any = await rc.findOne({ _id: id } as any, { session: ses });
     if (!r) return fail("Registration not found.");
-    if (r.status === next) return fail(`Already ${next}.`);
-    if (next === "confirmed") {
-      const b: any = await (await col("batches")).findOne({ _id: r.batch_id } as any, { session: ses });
-      if (!b) return fail("Batch not found.");
-      if ((await confirmedCount(b.id, ses)) >= b.capacity) return fail("This batch is full. Increase its capacity, or leave the student on the waiting list.");
-    }
+    if (r.status === next) return fail(`Already ${next.replace("_", " ")}.`);
+    const b: any = await (await col("batches")).findOne({ _id: r.batch_id } as any, { session: ses });
+    if (!b) return fail("Batch not found.");
+    const hadPlace = r.status === "confirmed" || (r.status === "on_hold" && r.hold_expires_at && new Date(r.hold_expires_at) > new Date());
+    if ((next === "confirmed" || next === "on_hold") && !hadPlace && (await occupiedCount(b.id, ses, id)) >= b.capacity)
+      return fail("This batch is full. Increase its capacity, or leave the student on the waiting list.");
     const now = new Date();
-    await rc.updateOne({ _id: id } as any, { $set: { status: next, status_changed_at: now, updated_at: now, ...(next === "confirmed" ? { confirmed_at: now, kind: r.kind === "interest" ? "enrol" : r.kind } : {}) } }, { session: ses });
+    const set: any = { status: next, status_changed_at: now, updated_at: now };
+    const unset: any = {};
+    if (next === "confirmed") { set.confirmed_at = now; set.kind = r.kind === "interest" ? "enrol" : r.kind; unset.hold_expires_at = ""; }
+    else if (next === "on_hold") set.hold_expires_at = new Date(now.getTime() + holdHoursOf(b) * 3_600_000);
+    else unset.hold_expires_at = "";
+    if (next === "released") set.release_reason = "admin";
+    await rc.updateOne({ _id: id } as any, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { session: ses });
+    const gaveUpPlace = hadPlace && next !== "confirmed" && next !== "on_hold";
+    const promoted = gaveUpPlace ? await promoteWaitlist(r.batch_id, ses) : [];
     await syncBatch(r.batch_id, ses);
-    return { ok: true, prev: r.status as string, batchId: r.batch_id as string };
+    return { ok: true, prev: r.status as string, batchId: r.batch_id as string, promoted };
   });
 }
 
-export async function transferRegistration(id: string, toBatchId: string): Promise<R> {
+/** Gives a student more time to pay: a fresh hold from now (or from `hours`). */
+export async function extendHold(id: string, hours: number): Promise<R> {
+  if (!Number.isFinite(hours) || hours < 1 || hours > 336) return fail("Choose between 1 and 336 hours.");
+  return tx(async (ses) => {
+    await lockStudio(ses);
+    const rc = await col("registrations");
+    const r: any = await rc.findOne({ _id: id } as any, { session: ses });
+    if (!r) return fail("Registration not found.");
+    if (r.status !== "on_hold" && r.status !== "released") return fail("Only a registration that is on hold (or just released) can have its hold extended.");
+    const b: any = await (await col("batches")).findOne({ _id: r.batch_id } as any, { session: ses });
+    if (r.status === "released" && b && (await occupiedCount(b.id, ses, id)) >= b.capacity) return fail("The spot has been given to someone else. The batch is full now.");
+    const now = new Date();
+    await rc.updateOne({ _id: id } as any, { $set: { status: "on_hold", hold_expires_at: new Date(now.getTime() + hours * 3_600_000), status_changed_at: now, updated_at: now }, $unset: { release_reason: "" } }, { session: ses });
+    await syncBatch(r.batch_id, ses);
+    return { ok: true };
+  });
+}
+
+export async function transferRegistration(id: string, toBatchId: string): Promise<R<{ promoted: string[]; from: string }>> {
   return tx(async (ses) => {
     await lockStudio(ses);
     const rc = await col("registrations");
@@ -212,14 +406,15 @@ export async function transferRegistration(id: string, toBatchId: string): Promi
     const to: any = await (await col("batches")).findOne({ _id: toBatchId } as any, { session: ses });
     if (!r || !to) return fail("Registration or batch not found.");
     if (r.batch_id === toBatchId) return fail("The student is already in that batch.");
-    if (await rc.findOne({ batch_id: toBatchId, email: r.email, student_name_lc: r.student_name_lc, status: { $ne: "cancelled" } }, { session: ses })) return fail("That student is already registered for the selected batch.");
-    let status = r.status;
-    if (r.status === "confirmed" && (await confirmedCount(toBatchId, ses)) >= to.capacity) return fail("The selected batch is full.");
+    if (await rc.findOne({ batch_id: toBatchId, email: r.email, student_name_lc: r.student_name_lc, status: { $nin: ["cancelled", "released"] } }, { session: ses })) return fail("That student is already registered for the selected batch.");
+    const hadPlace = r.status === "confirmed" || r.status === "on_hold";
+    if (hadPlace && (await occupiedCount(toBatchId, ses)) >= to.capacity) return fail("The selected batch is full.");
     const from = r.batch_id;
-    await rc.updateOne({ _id: id } as any, { $set: { batch_id: toBatchId, service_id: to.service_id, status, updated_at: new Date(), transferred_from: from } }, { session: ses });
+    await rc.updateOne({ _id: id } as any, { $set: { batch_id: toBatchId, service_id: to.service_id, updated_at: new Date(), transferred_from: from } }, { session: ses });
+    const promoted = hadPlace ? await promoteWaitlist(from, ses) : [];
     await syncBatch(from, ses);
     await syncBatch(toBatchId, ses);
-    return { ok: true };
+    return { ok: true, promoted, from };
   });
 }
 
@@ -243,6 +438,48 @@ export async function recordPayment(regId: string, p: { amountCents: number; met
   const row = await insert("payments", { registration_id: regId, batch_id: r.batch_id, amount_cents: p.amountCents, method: p.method, kind: p.kind, note: p.note, paid_on: p.date, receipt });
   await recomputePayment(regId);
   return { ok: true, paymentId: row.id, receipt };
+}
+
+/* ---------- monthly billing: later months are charged to the same registration, no re-registration needed ---------- */
+
+/** Adds a charge (for example the next monthly fee) to a registration. The same label can only be billed once. Amount is before tax. */
+export async function addCharge(regId: string, c: { label: string; cents: number; dueOn: string }): Promise<R<{ chargeId: string }>> {
+  if (!c.label.trim()) return fail("Give the charge a label, for example 'February fee'.");
+  if (!(c.cents >= 0)) return fail("Enter a valid amount.");
+  if (!isDateStr(c.dueOn)) return fail("Choose the payment due date.");
+  const chargeId = crypto.randomUUID();
+  const res = await (await col("registrations")).updateOne(
+    { _id: regId, "charges.label": { $ne: c.label.trim() } } as any,
+    { $push: { charges: { id: chargeId, label: c.label.trim(), cents: Math.round(c.cents), due_on: c.dueOn, created_at: new Date() } } as any, $set: { updated_at: new Date() } },
+  );
+  if (!res.matchedCount) return fail("That charge already exists for this student (or the registration was not found).");
+  await recomputePayment(regId);
+  return { ok: true, chargeId };
+}
+
+/** The regular monthly fee for a registration, before tax. Uses the plan fee captured at registration, or the batch's current plan for older registrations. */
+export function regularMonthlyCents(r: any, b: any): number | null {
+  const snap = r.price_snapshot;
+  if (snap?.regularCents != null) return snap.regularCents;
+  const plan = pickPlan(plansOf(b), r.level ?? "", r.plan_id ?? undefined);
+  return plan && plan.per === "month" ? plan.cents : null;
+}
+
+/** Bills every confirmed student of a batch for one month. Students without a monthly plan, or already billed for that label, are skipped. */
+export async function billBatchMonth(batchId: string, label: string, dueOn: string): Promise<R<{ billed: string[]; skipped: string[] }>> {
+  const b: any = await (await col("batches")).findOne({ _id: batchId } as any);
+  if (!b) return fail("Batch not found.");
+  if (!label.trim()) return fail("Give the billing period a label, for example 'February 2027'.");
+  if (!isDateStr(dueOn)) return fail("Choose the payment due date.");
+  const regs = await (await col("registrations")).find({ batch_id: batchId, status: "confirmed", kind: { $ne: "interest" }, inactive: { $ne: true } }).toArray();
+  const billed: string[] = [], skipped: string[] = [];
+  for (const r of regs) {
+    const cents = regularMonthlyCents(r, b);
+    if (cents == null) { skipped.push(`${r.student_name} (no monthly plan)`); continue; }
+    const res = await addCharge(r.id, { label: label.trim(), cents, dueOn });
+    if (res.ok) billed.push(r.id); else skipped.push(`${r.student_name} (already billed)`);
+  }
+  return { ok: true, billed, skipped };
 }
 
 /* ---------- sessions (generated from a batch schedule) ---------- */

@@ -1,5 +1,5 @@
 import { AdminForm, Check, Field } from "@/components/admin/ui";
-import { BATCH_LABEL, BATCH_STATUSES, WEEKDAYS, levelFeesText } from "@/lib/classes";
+import { BATCH_LABEL, BATCH_STATUSES, WEEKDAYS, feePlansText, holdHoursOf, levelFeesText, plansOf } from "@/lib/classes";
 import { saveBatch } from "@/app/(admin)/admin/(portal)/class-actions";
 
 const dollars = (c: number | null | undefined) => (c == null ? "" : String(c / 100));
@@ -46,25 +46,33 @@ export function BatchForm({ b, services, team }: { b?: any; services: any[]; tea
       </fieldset>
 
       <fieldset className="rounded-2xl border border-plum/15 p-4">
-        <legend className="px-2 text-sm font-semibold text-plum">Fees</legend>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Regular fee (CAD)"><input name="fee" inputMode="decimal" defaultValue={dollars(b?.fee_cents)} className="admin-input" /></Field>
-          <Field label="Charged"><select name="feePer" defaultValue={b?.fee_per ?? "month"} className="admin-input"><option value="month">per month</option><option value="session">per session</option><option value="package">per package</option></select></Field>
-          <Field label="Classes in a package"><input name="packageSessions" type="number" min={1} defaultValue={b?.package_sessions ?? ""} className="admin-input" /></Field>
-          <Field label="Fee note (shown to customers)" wide><input name="feeNote" defaultValue={b?.fee_note} placeholder="For example: fees vary by level after the launch offer" className="admin-input" /></Field>
-          <Field label="Fees by level (optional)" hint="One per line: Level | amount | month, session or package. Example: Beginner | 60 | month" wide>
-            <textarea name="levelFees" rows={3} defaultValue={levelFeesText(b?.level_fees)} className="admin-input" />
+        <legend className="px-2 text-sm font-semibold text-plum">Fees and payment</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Skill levels students can choose (optional)" hint="Separate with commas, for example: Beginner, Intermediate, Advanced. Levels used in the fee plans are added automatically."><input name="levelsText" defaultValue={b?.levels_text} className="admin-input" /></Field>
+          <Field label="Payment hold (hours)" hint="How long a new registration keeps its spot while the Interac e-Transfer is awaited. After this the spot is released and offered to the waiting list."><input name="holdHours" type="number" min={1} max={336} defaultValue={b ? holdHoursOf(b) : 24} className="admin-input" /></Field>
+          <Field label="Fee plans" hint="One per line: Plan name | Level (or All) | amount | month, session or package | classes (optional). Examples: Monthly | Beginner | 60 | month | 4   or   Monthly | All | 90 | month | 4" wide>
+            <textarea name="feePlans" rows={5} defaultValue={feePlansText(b?.fee_plans?.length ? b.fee_plans : b ? plansOf(b) : [])} className="admin-input font-mono text-sm" placeholder="Monthly | Beginner | 60 | month | 4" />
           </Field>
+          <Field label="Fee note (shown to customers)" wide><input name="feeNote" defaultValue={b?.fee_note} placeholder="For example: fees vary by level after the launch offer" className="admin-input" /></Field>
         </div>
-        <p className="mb-2 mt-4 text-sm font-semibold text-plum">Introductory or launch offer (optional)</p>
+        <p className="mb-2 mt-5 text-sm font-semibold text-plum">Launch offer for the first month (optional)</p>
+        <p className="mb-3 text-xs text-ink/65">The offer price replaces the first month of a monthly fee plan. From the second month the plan&apos;s regular fee applies. After the end date, new registrations pay the regular fee from the start. People who already registered keep the price they signed up at.</p>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Offer name"><input name="offerTitle" defaultValue={o?.title} placeholder="January Grand Launch Offer" className="admin-input" /></Field>
-          <Field label="Offer price (CAD)"><input name="offerPrice" inputMode="decimal" defaultValue={dollars(o?.price_cents)} className="admin-input" /></Field>
-          <Field label="Price applies to"><select name="offerPer" defaultValue={o?.per ?? "package"} className="admin-input"><option value="package">a package</option><option value="month">per month</option><option value="session">per session</option></select></Field>
+          <Field label="Offer name"><input name="offerTitle" defaultValue={o?.title} placeholder="New Year Grand Launch Offer" className="admin-input" /></Field>
+          <Field label="First-month price (CAD)"><input name="offerPrice" inputMode="decimal" defaultValue={dollars(o?.price_cents)} className="admin-input" /></Field>
           <Field label="Classes included"><input name="offerSessions" type="number" min={1} defaultValue={o?.sessions ?? ""} className="admin-input" /></Field>
           <Field label="Offer starts"><input name="offerStarts" type="date" defaultValue={o?.starts_on ?? ""} className="admin-input" /></Field>
-          <Field label="Offer ends" hint="After this date the regular fee applies to new registrations automatically."><input name="offerEnds" type="date" defaultValue={o?.ends_on ?? ""} className="admin-input" /></Field>
+          <Field label="Offer ends"><input name="offerEnds" type="date" defaultValue={o?.ends_on ?? ""} className="admin-input" /></Field>
         </div>
+        <details className="mt-4 rounded-xl bg-sand/60 p-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-plum">Older single-fee fields (only used when there are no fee plans)</summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <Field label="Regular fee (CAD)"><input name="fee" inputMode="decimal" defaultValue={dollars(b?.fee_cents)} className="admin-input" /></Field>
+            <Field label="Charged"><select name="feePer" defaultValue={b?.fee_per ?? "month"} className="admin-input"><option value="month">per month</option><option value="session">per session</option><option value="package">per package</option></select></Field>
+            <Field label="Classes in a package"><input name="packageSessions" type="number" min={1} defaultValue={b?.package_sessions ?? ""} className="admin-input" /></Field>
+            <Field label="Fees by level" hint="Level | amount | month, session or package" wide><textarea name="levelFees" rows={2} defaultValue={levelFeesText(b?.level_fees)} className="admin-input" /></Field>
+          </div>
+        </details>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Check name="trial" label="Offer a trial class" defaultChecked={!!b?.trial_enabled} hint="Shows a Book a trial button." />
           <Field label="Trial price (CAD, 0 = free)"><input name="trialPrice" inputMode="decimal" defaultValue={dollars(b?.trial_cents ?? 0)} className="admin-input" /></Field>

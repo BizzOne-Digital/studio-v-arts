@@ -29,22 +29,30 @@ Open **Batches**, then **Create a batch**.
 - **Audience, age range, level.** **Minimum enrolment** and **maximum capacity**.
 - **Weekly schedule:** up to 4 day and time rows (for example Wednesday 19:00 to 20:00).
 - **Start date:** leave it empty while it is to be confirmed. The website then says "To be confirmed by email".
-- **Fees:** regular fee, charged per month, session or package; optionally fees by level, one per line (`Beginner | 60 | month`).
-- **Introductory offer:** name, price, classes included, start and end date. **When the end date passes, new registrations automatically pay the regular fee. People who already registered keep the price they signed up at.**
+- **Skill levels:** type the levels students can choose, separated by commas (for example `Beginner, Intermediate, Advanced`).
+- **Fee plans:** one per line, in the form `Plan name | Level (or All) | amount | month, session or package | classes`. Examples: `Monthly | Beginner | 60 | month | 4`, `Monthly | Advanced | 90 | month | 4`, `Drop-in | All | 25 | session`. Students choose their level and fee plan when they register, and the full list is shown on the class listing and the registration page. You can add, change or remove plans at any time; students who already registered keep the plan and price they signed up at.
+- **New Year Grand Launch Offer (or any offer):** name, first-month price, classes included, start and end date. **The offer replaces the first month of a monthly plan only. From the second month the plan's regular fee applies.** After the end date, new registrations pay the regular fee from the start.
+- **Payment hold (hours):** how long a new registration keeps its spot while the Interac e-Transfer is awaited. The default is 24 hours; change it per batch.
 - **Trial class:** free or paid, adds a Book a trial button.
 - **Status:** Draft, Coming soon, Registrations open, Batch full, Waitlist only, Paused, Archived.
 - **Duplicate batch** makes a draft copy to adjust.
 
 ### What happens as people register
-- A new registration is **Pending** and you decide. Nothing is paid yet.
-- When the number of **Confirmed** students reaches the maximum, the batch closes by itself (status Batch full) and new applicants join the **waiting list**.
-- If someone cancels, the spot reopens by itself, but only if the system closed the batch. A batch you closed yourself stays closed.
+1. The student or parent picks their level and fee plan and registers. The page shows the amount to send now (the launch offer price for the first month, with tax if tax is on), the Interac e-Transfer email address and their **unique reference** (for example KV-AB12CD). The same details are emailed.
+2. Their registration is **On Hold - awaiting payment** and the spot is reserved for the payment hold (24 hours by default). Holds count toward capacity, so the spot cannot be taken by someone else.
+3. You see the Interac e-Transfer arrive, open the registration and press **Verify payment and confirm**. This records the payment, confirms the place and emails the confirmation and receipt.
+4. If no payment arrives in time, the hold **expires by itself** (the student is emailed), the spot is released, and the first person on the **waiting list** is offered it with a new hold and the payment instructions.
+- When confirmed students plus active holds reach the maximum, the batch closes by itself (status Batch full) and new applicants join the **waiting list**.
+- If someone cancels or a hold expires, the spot reopens by itself, but only if the system closed the batch. A batch you closed yourself stays closed.
+- **Minimum reached:** when the number of confirmed, fully paid registrations reaches the batch minimum, you get an email and a green notice on the batch page. Then confirm the start date (section 5).
+- If a family says they paid just after the hold ended, open the registration: use **Verify payment and confirm** (works while a spot is still free) or **Extend hold**.
 - **No new batch is ever created automatically.** When you approve a new batch, press **Announce to waitlist and interested** to tell them.
 - Two people can never take the last spot together: confirmations are checked one at a time.
 
 ## 4. Registrations and students
 - **Registrations:** every person who registered, joined a waiting list or expressed interest. Filter by Pending, Confirmed, Paid, Unpaid, Waitlisted, Cancelled. Registration status and payment status are separate.
-- Open a registration to **Confirm**, **Move to waiting list**, **Cancel**, **Transfer to another batch**, add discounts or credits, set a custom price (0 = complimentary place), add internal notes, or mark the student inactive.
+- Filter by On hold, Pending, Confirmed, Balance due, Waitlisted, Released (hold expired), Cancelled. The red number next to Registrations counts those awaiting payment or review.
+- Open a registration to **Verify payment and confirm**, **Extend hold**, **Release hold now**, **Move to waiting list**, **Cancel**, **Transfer to another batch**, add discounts or credits, set a custom price (0 = complimentary place), add internal notes, or mark the student inactive.
 - **Add a student manually** (phone or walk-in) from the Registrations page or a batch page.
 - The same student cannot be registered twice for the same batch. One parent can register several children, and one student can join several programs.
 - **Students** shows each student with their programs, payments and balance. Only signed-in admins can see this.
@@ -56,12 +64,21 @@ On a batch page:
 3. A batch with no confirmed start date and no sessions **does not block studio rentals.** Creating sessions is what reserves the studio.
 4. Under **Class sessions and attendance** open a date to: mark **attendance**, **reschedule**, **cancel** (with a reason, emailing students), or set a **substitute instructor**. Use **Add a makeup class** for extra sessions.
 
-## 6. Payments and receipts
+## 6. Payments, monthly fees, balances, refunds and credits
+Interac details (the e-Transfer email address and instructions) are the same ones used for rentals, under **Website settings**.
+
 On a registration page:
-- **Email payment request** sends the amount and the Interac details. Use this after you confirm the place and start date.
-- **Record a payment or refund** (Interac or other): amount, date, note. Partial payments are fine. Tick *Email a receipt* to send it. Each payment has a printable receipt (use the browser's Print to save as PDF).
-- **Send reminder** emails the balance due.
+- **Verify payment and confirm** (for students on hold): enter the amount received and the date. The place is confirmed and the student is emailed a confirmation with the receipt number.
+- **Record a payment or refund** (Interac or other): partial payments, extra payments and refunds are all supported. Each payment has a printable receipt (use the browser's Print to save as PDF).
+- **Credits and discounts:** under *Discounts and notes*, enter a **Credit applied** to keep money on account instead of refunding it. It reduces what the student owes. A **Custom price** of 0 makes a place complimentary.
+- **Email payment request** and **Send reminder** email the balance due with the Interac details and reference.
 - Student fees include tax only if tax is turned on in Website settings.
+
+**Subsequent months (no re-registration needed).** On the batch page, open **Monthly billing and balances**:
+1. Enter the period (for example *February 2027*) and the payment due date, and press **Bill this month**. Every confirmed student is charged their own plan's regular monthly fee and emailed a payment request. A month can only be billed once per student.
+2. To charge one student only (or add any extra fee), use **Charge the next month** on their registration page.
+3. When the Interac payment arrives, record it on the student's page. Their balance and receipts update; overdue charges are marked on their page.
+4. **Remind everyone with a balance** on the batch page emails every student who still owes money.
 
 ## 7. Revenue and instructor payouts
 Open **Revenue & payouts** and choose a month.
@@ -77,6 +94,7 @@ Open **Email templates**. All ten emails can be edited: registration acknowledge
 **Class dashboard** shows active students, new and pending registrations, active batches, batches near capacity, waiting lists, upcoming classes, outstanding payments, this month's revenue, instructor earnings and Studio VM's share. **CSV exports** for registrations, active students, attendance, payments and instructor payouts are on the dashboard.
 
 ## 10. Initial Kathak setup (already prepared)
+After the Kathak batches are created, open each batch, type the regular monthly fees as **fee plans** (they vary by level), and check the launch offer dates.
 `npm run db:kathak` creates:
 - Program **Kathak** (batch registration), instructor **Shailaja Shah** (as a draft profile: add her photo and biography, then set her Active).
 - **Kids Batch 1:** ages 6+, Wednesdays 7 to 8 PM. **Adults Batch 1:** Sundays 11 AM to 12 PM.
@@ -94,4 +112,10 @@ You can edit all of this afterwards under Batches.
 - [ ] Confirm the start date and create sessions: a studio rental at that time is refused, and the sessions appear in the schedule calendar.
 - [ ] Record a payment and a refund: the balance, receipt and the monthly revenue report update.
 - [ ] Send a batch email: each student gets their own separate email.
+- [ ] Register a student: the page shows the Interac email, the amount (offer price) and the reference, and the registration appears as On hold.
+- [ ] Press Verify payment and confirm: the student is emailed a confirmation and receipt, and the registration is Confirmed and Paid.
+- [ ] Register until the batch is full, then register once more: the last applicant joins the waiting list. Let one hold expire (or press Release hold now): the first waiting student is offered the spot.
+- [ ] Reach the minimum number of paid registrations: you receive the "ready to start" email.
+- [ ] Bill a month: each confirmed student is charged the regular plan fee (not the offer price) and gets a payment request.
+- [ ] Make a studio rental booking as before: its 24-hour hold, confirmation and calendar work exactly as they did.
 - [ ] Look at the registration form and class list on a phone and on a desktop.

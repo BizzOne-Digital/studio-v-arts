@@ -34,16 +34,30 @@ async function main() {
   const batches = await col("batches");
   const common = {
     service_id: svc.id, instructor_id: inst.id, instructor_name: "Shailaja Shah", min_students: 7, capacity: 10, status: "open", fee_cents: null, fee_per: "month", package_sessions: 4,
-    fee_note: "Regular monthly fees after the launch offer vary by level and will be confirmed.", level_fees: [],
-    offer: { title: "January Grand Launch Offer", price_cents: 8000, per: "package", sessions: 4, starts_on: start, ends_on: end },
+    fee_note: "All amounts are in CAD. The launch offer applies to the first month (four classes) only; the regular monthly fee applies from the second month.", level_fees: [], hold_hours: 24,
+    offer: { title: "2027 New Year Launch Offer", price_cents: 8000, per: "month", sessions: 4, starts_on: start, ends_on: end },
     trial_enabled: false, trial_cents: 0, registration_opens: null, registration_closes: null, start_date: null, start_confirmed: false, auto_closed: false, featured_home: true, description: "", level: "",
   };
   const defs = [
-    { name: "Kids Batch 1", audience: "Kids", min_age: 6, max_age: null, schedule: [{ weekday: 3, start: "19:00", end: "20:00" }] },
-    { name: "Adults Batch 1", audience: "Adults", min_age: null, max_age: null, schedule: [{ weekday: 0, start: "11:00", end: "12:00" }] },
+    { name: "Kids Batch 1", audience: "Kids", min_age: 6, max_age: null, schedule: [{ weekday: 3, start: "19:00", end: "20:00" }], levels_text: "",
+      fee_plans: [{ id: "monthly-kids", name: "Kids monthly fee", level: "All", cents: 10000, per: "month", sessions: 4 }] },
+    { name: "Adults Batch 1", audience: "Adults", min_age: null, max_age: null, schedule: [{ weekday: 0, start: "11:00", end: "12:00" }], levels_text: "Beginner, Intermediate, Advanced",
+      fee_plans: [
+        { id: "monthly-adults-beginner", name: "Adults monthly fee", level: "Beginner", cents: 12000, per: "month", sessions: 4 },
+        { id: "monthly-adults-intermediate", name: "Adults monthly fee", level: "Intermediate", cents: 16000, per: "month", sessions: 4 },
+        { id: "monthly-adults-advanced", name: "Adults monthly fee", level: "Advanced", cents: 18500, per: "month", sessions: 4 },
+      ] },
   ];
   for (const d of defs) {
-    if (await batches.findOne({ service_id: svc.id, name: d.name })) { console.log(`${d.name} already exists, skipping.`); continue; }
+    const have: any = await batches.findOne({ service_id: svc.id, name: d.name });
+    if (have) {
+      // Batches seeded earlier get the confirmed fees, but only while they still have no fee plans. Anything the studio edited is left alone.
+      if (!have.fee_plans?.length) {
+        await batches.updateOne({ _id: have.id } as any, { $set: { fee_plans: d.fee_plans, levels_text: d.levels_text, offer: common.offer, fee_note: common.fee_note, hold_hours: have.hold_hours ?? 24, updated_at: new Date() } });
+        console.log(`${d.name}: confirmed fee plans and launch offer added.`);
+      } else console.log(`${d.name} already has fee plans, leaving it as is.`);
+      continue;
+    }
     await insert("batches", { ...common, ...d, sort_order: Date.now() });
     console.log(`Created batch: ${d.name} (${slugify(d.name)}), registrations open, start date to be confirmed.`);
   }
