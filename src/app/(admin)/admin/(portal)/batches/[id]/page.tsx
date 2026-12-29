@@ -98,14 +98,15 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
       </Card>
 
       <Card title="Start date and class sessions" className="mt-6">
-        <p className="mb-4 text-sm text-ink/70">{b.start_confirmed ? <>Start date confirmed: <strong>{b.start_date}</strong>.</> : "The start date is not confirmed yet, so this batch does not block any studio time."} Creating class sessions reserves the studio for those times and checks for rental and instructor clashes.</p>
+        <p className="mb-4 text-sm text-ink/70">{b.start_confirmed ? <>Start date confirmed: <strong>{b.start_date}</strong>.</> : `${b.start_date ? `Tentative date (internal, not shown on the website): ${b.start_date}. ` : ""}The start date is not confirmed yet, so the website says it will be confirmed by email, and this batch does not block any studio time.`} Creating class sessions reserves the studio for those times and checks for rental and instructor clashes.</p>
         <AdminForm action={confirmStart.bind(null, id)} submitLabel={b.start_confirmed ? "Update start date" : "Confirm start date"}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="First class date"><input name="startDate" type="date" required defaultValue={b.start_date ?? ""} className="admin-input" /></Field>
             <Field label="Create this many classes" hint="0 = do not create sessions yet"><input name="sessions" type="number" min={0} max={60} defaultValue={b.offer?.sessions ?? b.package_sessions ?? 4} className="admin-input" /></Field>
             <Field label="Holiday dates to skip" hint="YYYY-MM-DD, separated by commas"><input name="holidays" className="admin-input" /></Field>
           </div>
-          <Check name="notify" label="Email registered students that the start date is confirmed" defaultChecked />
+          {b.start_confirmed ? <Check name="replace" label="Moving the date: remove the upcoming sessions made for the old date and create them from the new date" defaultChecked /> : null}
+          <Check name="notify" label={b.start_confirmed ? "Email registered students that the start date has changed" : "Email registered students that the start date is confirmed"} defaultChecked />
         </AdminForm>
         <details className="mt-6"><summary className="cursor-pointer font-semibold text-plum">Create more weekly sessions (continue the schedule)</summary>
           <div className="mt-4"><AdminForm action={generateSessionsAction.bind(null, id)} submitLabel="Create sessions">

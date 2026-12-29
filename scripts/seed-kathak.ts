@@ -35,13 +35,13 @@ async function main() {
   const common = {
     service_id: svc.id, instructor_id: inst.id, instructor_name: "Shailaja Shah", min_students: 7, capacity: 10, status: "open", fee_cents: null, fee_per: "month", package_sessions: 4,
     fee_note: "All amounts are in CAD. The launch offer applies to the first month (four classes) only; the regular monthly fee applies from the second month.", level_fees: [], hold_hours: 24,
-    offer: { title: "2027 New Year Launch Offer", price_cents: 8000, per: "month", sessions: 4, starts_on: start, ends_on: end },
-    trial_enabled: false, trial_cents: 0, registration_opens: null, registration_closes: null, start_date: null, start_confirmed: false, auto_closed: false, featured_home: true, description: "", level: "",
+    offer: { title: "2027 New Year Launch Offer", price_cents: 8000, per: "month", sessions: 4, starts_on: offerStart || null, ends_on: end },
+    trial_enabled: false, trial_cents: 0, registration_opens: null, registration_closes: null, start_confirmed: false, auto_closed: false, featured_home: true, description: "", level: "",
   };
   const defs = [
-    { name: "Kids Batch 1", audience: "Kids", min_age: 6, max_age: null, schedule: [{ weekday: 3, start: "19:00", end: "20:00" }], levels_text: "",
+    { name: "Kids Batch 1", start_date: "2027-01-20", audience: "Kids", min_age: 6, max_age: null, schedule: [{ weekday: 3, start: "19:00", end: "20:00" }], levels_text: "",
       fee_plans: [{ id: "monthly-kids", name: "Kids monthly fee", level: "All", cents: 10000, per: "month", sessions: 4 }] },
-    { name: "Adults Batch 1", audience: "Adults", min_age: null, max_age: null, schedule: [{ weekday: 0, start: "11:00", end: "12:00" }], levels_text: "Beginner, Intermediate, Advanced",
+    { name: "Adults Batch 1", start_date: "2027-01-24", audience: "Adults", min_age: null, max_age: null, schedule: [{ weekday: 0, start: "11:00", end: "12:00" }], levels_text: "Beginner, Intermediate, Advanced",
       fee_plans: [
         { id: "monthly-adults-beginner", name: "Adults monthly fee", level: "Beginner", cents: 12000, per: "month", sessions: 4 },
         { id: "monthly-adults-intermediate", name: "Adults monthly fee", level: "Intermediate", cents: 16000, per: "month", sessions: 4 },

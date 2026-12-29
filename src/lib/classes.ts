@@ -170,7 +170,7 @@ export function feeStructure(b: any, today: string, taxRatePct: number): { offer
       thenLine: first?.offer ? `then ${planLine(p)}` : "", offer: !!first?.offer,
     };
   });
-  const offer = live ? `${o.title || "Introductory offer"}: ${money0(o.price_cents)} for your first month${o.sessions ? ` (${o.sessions} classes)` : ""}${plans.some((p) => p.per === "month") ? ", then the regular monthly fee for your plan" : ""}${o.ends_on ? `. Offer ends ${fmtLongDate(o.ends_on)}.` : "."}` : null;
+  const offer = live ? `${o.title || "Introductory offer"}: ${money0(o.price_cents)} for your first month${o.sessions ? ` (${o.sessions} classes)` : ""}${plans.some((p) => p.per === "month") ? ", then the regular monthly fee for your plan from the second month" : ""}${o.ends_on ? `. Offer ends ${fmtLongDate(o.ends_on)}.` : "."}` : null;
   return { offer, plans: out };
 }
 
@@ -205,7 +205,8 @@ export async function loadPublicBatches(filter: { serviceId?: string; instructor
       id: b.id, serviceId: svc.id, serviceSlug: svc.slug, program: svc.title, category: svc.category, name: b.name, instructor: b.instructor_name || svc.instructor || "",
       instructorId: b.instructor_id ?? null, audience: b.audience || svc.audience || "", minAge: b.min_age ?? null, maxAge: b.max_age ?? null, level: b.level || "",
       levels: levelsOf(b), schedule: scheduleText(b.schedule),
-      startDate: b.start_date ?? null, startConfirmed: !!b.start_confirmed, price: p?.offer ? priceLine(p) : regular || priceLine(p),
+      // a tentative start date stays internal: only a confirmed date is ever sent to the website
+      startDate: b.start_confirmed ? b.start_date ?? null : null, startConfirmed: !!b.start_confirmed, price: p?.offer ? priceLine(p) : regular || priceLine(p),
       priceNote: b.fee_note || "", offerNote: fs.offer ?? "",
       fees: { offer: fs.offer, plans: fs.plans, taxNote: taxRate ? `Prices are before ${taxRate}% tax, which is added at checkout.` : "", holdHours: holdHoursOf(b) },
       spotsLeft: Math.max(0, b.capacity - conf), capacity: b.capacity, status: b.status, statusLabel: BATCH_LABEL[b.status], cta: c.cta, ctaLabel: c.label,

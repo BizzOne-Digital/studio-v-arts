@@ -141,8 +141,14 @@ export async function confirmStart(batchId: string, _p: FormState, fd: FormData)
     if (!isDateStr(date)) return bad("Choose the start date.");
     const b: any = await (await col("batches")).findOne({ _id: batchId } as any);
     if (!b) return bad("Batch not found.");
+    const wasConfirmed = !!b.start_confirmed, changed = wasConfirmed && b.start_date !== date;
     await (await col("batches")).updateOne({ _id: batchId } as any, { $set: { start_date: date, start_confirmed: true, updated_at: new Date() } });
-    let msg = "Start date confirmed.";
+    let msg = changed ? "Start date changed." : "Start date confirmed.";
+    // Moving the start earlier or later: the upcoming sessions made for the old date are cancelled so they can be recreated from the new date.
+    if (chk(fd, "replace")) {
+      const old = await (await col("sessions")).updateMany({ batch_id: batchId, status: { $ne: "cancelled" }, starts_at: { $gt: new Date() }, attendance_marked: { $ne: true }, makeup: { $ne: true } } as any, { $set: { status: "cancelled", cancel_reason: "Start date changed" } });
+      if (old.modifiedCount) msg += ` ${old.modifiedCount} upcoming session${old.modifiedCount === 1 ? "" : "s"} for the old date removed.`;
+    }
     const count = intOrNull(fd, "sessions") ?? 0;
     if (count > 0) {
       const g = await generateSessions(batchId, date, count, str(fd, "holidays").split(/[\s,;]+/).filter(isDateStr));
@@ -151,7 +157,7 @@ export async function confirmStart(batchId: string, _p: FormState, fd: FormData)
     if (chk(fd, "notify")) {
       const regs = await (await col("registrations")).find({ batch_id: batchId, status: { $in: ["on_hold", "pending", "confirmed"] }, kind: { $ne: "interest" } }).toArray();
       let sent = 0;
-      for (const r of regs) if (await sendTemplate("batch_start", r.id).catch(() => false)) sent++;
+      for (const r of regs) if (await sendTemplate(changed ? "batch_start_changed" : "batch_start", r.id).catch(() => false)) sent++;
       msg += ` Emailed ${sent} of ${regs.length} student${regs.length === 1 ? "" : "s"}.`;
     }
     return ok(msg);

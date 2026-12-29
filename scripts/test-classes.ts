@@ -47,4 +47,8 @@ check("older registrations fall back to the batch plan", regularMonthlyCents({ p
 check("hold defaults to 24 hours and is editable", holdHoursOf({}) === 24 && holdHoursOf({ hold_hours: 48 }) === 48 && holdHoursOf({ hold_hours: 0 }) === 24);
 const occ: any = occupiesFilter(new Date("2027-01-01T12:00:00Z"));
 check("capacity counts confirmed students and live holds only", JSON.stringify(occ).includes("on_hold") && JSON.stringify(occ).includes("hold_expires_at") && JSON.stringify(occ).includes("confirmed"));
+const open: any = { ...pb, offer: { ...pb.offer, starts_on: null, ends_on: "2027-01-31" } };
+check("offer with no start date also covers people registering in December", priceFor(open, "Beginner", "2026-12-29", 0, plansOf(open)[0].id)!.offer === true);
+check("offer ends on its last day (31 Jan) and not after", priceFor(open, "Beginner", "2027-01-31", 0, plansOf(open)[0].id)!.offer === true && priceFor(open, "Beginner", "2027-02-01", 0, plansOf(open)[0].id)!.offer === false);
+check("extending the end date extends the offer", priceFor({ ...open, offer: { ...open.offer, ends_on: "2027-02-28" } }, "Beginner", "2027-02-15", 0, plansOf(open)[0].id)!.offer === true);
 process.exit(failed ? 1 : 0);

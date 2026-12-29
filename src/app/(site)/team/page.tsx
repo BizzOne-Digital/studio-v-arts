@@ -35,12 +35,14 @@ export default async function Team() {
                 {m.role ? <p className="eyebrow mt-2">{m.role}</p> : null}
                 {m.bio ? <p className="mt-4 whitespace-pre-line text-ink/80">{m.bio}</p> : null}
                 {m.specializations ? <p className="mt-3 text-sm"><span className="font-semibold text-plum">Specializes in:</span> {m.specializations}</p> : null}
+                {m.qualifications ? <p className="mt-3 whitespace-pre-line text-sm"><span className="font-semibold text-plum">Qualifications:</span> {m.qualifications}</p> : null}
                 {m.classes.length ? <p className="mt-4 text-sm"><span className="font-semibold text-plum">Teaches:</span> {m.classes.join(", ")}</p> : null}
                 {batches.filter((b) => b.instructorId === m.id).map((b) => (
                   <div key={b.id} className="mt-5 rounded-2xl border border-plum/15 bg-white/70 p-4">
-                    <p className="font-semibold">{b.program} &middot; {b.name}</p>
-                    <p className="text-sm text-ink/70">{b.schedule}</p>
-                    <BatchActions b={b} className="mt-3" />
+                    <p className="eyebrow">{b.program}</p>
+                    <p className="display mt-1 text-2xl">{b.name}</p>
+                    <BatchFacts b={b} stacked className="mt-3" />
+                    <BatchActions b={b} className="mt-4" />
                   </div>
                 ))}
               </Reveal>

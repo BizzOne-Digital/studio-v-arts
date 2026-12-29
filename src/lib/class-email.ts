@@ -36,6 +36,9 @@ export const TEMPLATE_DEFS: TemplateDef[] = [
   { key: "batch_start", label: "Batch commencement announcement", when: "Sent to students when you confirm the start date.",
     subject: "Start date confirmed: {{program}} ({{batch}})",
     body: "Hello {{contact}},\n\nThe start date for {{program}} ({{batch}}) is now confirmed.\n\nFirst class: {{start_date}}\nSchedule: {{schedule}}\nInstructor: {{instructor}}\n\nPayment: {{payment_line}}\n\nWe look forward to seeing {{student}} in class." },
+  { key: "batch_start_changed", label: "Start date changed", when: "Sent to students when you move an already confirmed start date earlier or later.",
+    subject: "New start date: {{program}} ({{batch}})",
+    body: "Hello {{contact}},\n\nThe start date for {{program}} ({{batch}}) has changed.\n\nNew first class: {{start_date}}\nSchedule: {{schedule}}\nInstructor: {{instructor}}\n\nYour registration and payment stay exactly as they are. Please reply to this email if the new date does not work for you." },
   { key: "payment_request", label: "Payment request", when: "Sent when you request payment for a registration.",
     subject: "Payment request: {{program}} ({{reference}})",
     body: "Hello {{contact}},\n\nTo secure {{student}}'s place in {{program}} ({{batch}}), please pay {{balance}} by Interac e-Transfer to {{interac_email}} and include the reference {{reference}} in the message.\n\n{{payment_instructions}}\n\nWe will confirm by email once your payment is received." },
@@ -83,7 +86,7 @@ export async function varsFor(regId: string, extra: Record<string, string> = {})
   const snap = reg.price_snapshot;
   const vars: Record<string, string> = {
     student: reg.student_name, contact: reg.guardian_name || reg.student_name, program: svc?.title ?? "your class", batch: b?.name ?? "",
-    schedule: scheduleText(b?.schedule), start_date: b?.start_confirmed && b?.start_date ? fmtLongDate(b.start_date) : "To be confirmed. We will email you the date.",
+    schedule: scheduleText(b?.schedule), start_date: b?.start_confirmed && b?.start_date ? fmtLongDate(b.start_date) : "Start date will be confirmed by email.",
     instructor: b?.instructor_name ?? "", fee: priceLine(reg.price_snapshot), reference: reg.reference, status: reg.status === "waitlisted" ? "on the waiting list" : reg.status === "interested" ? "noted as an expression of interest" : reg.status === "pending" ? "received and awaiting confirmation" : reg.status === "on_hold" ? "on hold, awaiting payment" : reg.status,
     amount_paid_total: money(reg.paid_cents ?? 0), plan: snap?.planName || snap?.label || "", hold_until: reg.hold_expires_at ? fmtDateTime(reg.hold_expires_at, tz) : "", hold_hours: String(Math.round(((reg.hold_expires_at ? new Date(reg.hold_expires_at).getTime() : Date.now()) - Date.now()) / 3_600_000) || ""),
     fee_after: snap?.offer && snap?.regularCents != null ? `Regular monthly fee from the second month: ${money(snap.regularCents)}${snap.regularSessions ? ` (${snap.regularSessions} classes)` : ""}.` : "",

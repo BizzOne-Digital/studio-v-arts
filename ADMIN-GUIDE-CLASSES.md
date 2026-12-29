@@ -8,6 +8,16 @@ Everything below is done in the admin panel. No developer is needed for day-to-d
 3. Deploy. The new collections are created automatically.
 4. Optional: run `npm run db:kathak` once to create the Kathak program and its Kids and Adults batches (details below). You can also create them by hand with this guide.
 
+## Quick start: launch a new dance style or program (for example Hip Hop, Bhangra, Yoga)
+Nothing is specific to Kathak. Every step below is done in the admin panel; no developer is needed.
+1. **Team and instructors:** add the instructor with a photo, biography, qualifications and specializations. Tick the programs they teach. Set the status to **Active** when the profile is ready.
+2. **Services:** add the program (for example *Hip Hop*), set **Booking type = Batch registration**, add the description, photo, audience and category, and set it to **Published**.
+3. **Batches:** create one batch per age group or skill level (for example *Kids Hip Hop 8 to 12*, *Adult Beginner*). Choose the program and instructor, set the days and times, the age range, the minimum and maximum number of students, and the status.
+4. **Fees:** type the fee plans (one per line), the skill levels, the launch offer and its dates, and the payment hold hours.
+5. **Open it:** set the batch status to **Registrations open**. The batch appears on the Register page and on the instructor's profile with the schedule, fee structure and a Register Now button. Use **Coming soon** first if you want people to express interest, **Paused** to stop registrations for a while, and **Open registrations** to reopen.
+6. From then on everything works as for Kathak: Interac instructions, a 24 hour hold, payment verification in admin, receipts, automatic release of expired holds, waiting list, the minimum-students notice and monthly billing.
+Tip: use **Duplicate batch** or **Duplicate** on a service to copy an existing setup and only change what differs.
+
 ## 1. Programs (Services)
 Programs are the things you offer: Kathak, Bollywood, Chess, a workshop... Open **Services**.
 - **Add a service**, set **Booking type = Batch registration** for ongoing classes with batches, a waiting list and monthly fees.
@@ -28,10 +38,11 @@ Open **Batches**, then **Create a batch**.
 - Choose the **program**, name the batch (for example *Kids Batch 1*), pick the **instructor**.
 - **Audience, age range, level.** **Minimum enrolment** and **maximum capacity**.
 - **Weekly schedule:** up to 4 day and time rows (for example Wednesday 19:00 to 20:00).
-- **Start date:** leave it empty while it is to be confirmed. The website then says "To be confirmed by email".
+- **Tentative start date:** for your planning only. It is never shown on the website, which keeps saying "Start date will be confirmed by email" until you confirm the real date (section 5).
 - **Skill levels:** type the levels students can choose, separated by commas (for example `Beginner, Intermediate, Advanced`).
 - **Fee plans:** one per line, in the form `Plan name | Level (or All) | amount | month, session or package | classes`. Examples: `Monthly | Beginner | 60 | month | 4`, `Monthly | Advanced | 90 | month | 4`, `Drop-in | All | 25 | session`. Students choose their level and fee plan when they register, and the full list is shown on the class listing and the registration page. You can add, change or remove plans at any time; students who already registered keep the plan and price they signed up at.
-- **New Year Grand Launch Offer (or any offer):** name, first-month price, classes included, start and end date. **The offer replaces the first month of a monthly plan only. From the second month the plan's regular fee applies.** After the end date, new registrations pay the regular fee from the start.
+- **Extending or changing the offer:** open the batch, change *Offer ends* (or the price) and press Save. No developer is needed. Leave *Offer starts* empty so people who register and pay before the official start are covered too. Students who already registered keep the price they signed up at.
+- **New Year Grand Launch Offer (or any offer):** name, first-month price, classes included, start and end date. **The offer replaces the first month of a monthly plan only, and covers the student's first four classes whenever the batch actually starts. From the second billing cycle (when you bill the next month) the plan's regular fee applies.** After the end date, new registrations pay the regular fee from the start.
 - **Payment hold (hours):** how long a new registration keeps its spot while the Interac e-Transfer is awaited. The default is 24 hours; change it per batch.
 - **Trial class:** free or paid, adds a Book a trial button.
 - **Status:** Draft, Coming soon, Registrations open, Batch full, Waitlist only, Paused, Archived.
@@ -59,6 +70,7 @@ Open **Batches**, then **Create a batch**.
 
 ## 5. Start date, schedule and attendance
 On a batch page:
+0. **Moving the date earlier or later:** open the batch, change the first class date, keep *remove the upcoming sessions made for the old date* ticked, and press *Update start date*. The old upcoming sessions are cancelled, new ones are created from the new date, and the students get a "start date changed" email. Payments and registrations are not affected.
 1. **Confirm start date:** enter the first class date and how many classes to create (for example 4 for the launch offer), add holiday dates to skip, and tick *Email registered students*. This creates the weekly sessions and sends the start-date email.
 2. Sessions are checked against **studio rentals, other classes and the instructor's other classes**. Clashes are skipped and listed.
 3. A batch with no confirmed start date and no sessions **does not block studio rentals.** Creating sessions is what reserves the studio.

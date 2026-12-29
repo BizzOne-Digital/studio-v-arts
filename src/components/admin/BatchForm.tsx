@@ -26,7 +26,7 @@ export function BatchForm({ b, services, team }: { b?: any; services: any[]; tea
         <Field label="Maximum capacity"><input name="capacity" type="number" min={1} required defaultValue={b?.capacity ?? 10} className="admin-input" /></Field>
         <Field label="Registration opens (optional)"><input name="regOpens" type="date" defaultValue={b?.registration_opens ?? ""} className="admin-input" /></Field>
         <Field label="Registration closes (optional)"><input name="regCloses" type="date" defaultValue={b?.registration_closes ?? ""} className="admin-input" /></Field>
-        <Field label="Tentative start date (optional)" hint="Leave empty if the date is still to be confirmed. Use 'Confirm start date' on the batch page to announce it." wide><input name="startDate" type="date" defaultValue={b?.start_date ?? ""} className="admin-input sm:max-w-xs" /></Field>
+        <Field label="Tentative start date (internal)" hint="Never shown on the website, which says the date will be confirmed by email. Use 'Confirm start date' on the batch page to announce the real date." wide><input name="startDate" type="date" defaultValue={b?.start_date ?? ""} className="admin-input sm:max-w-xs" /></Field>
       </div>
 
       <fieldset className="rounded-2xl border border-plum/15 p-4">
@@ -61,8 +61,8 @@ export function BatchForm({ b, services, team }: { b?: any; services: any[]; tea
           <Field label="Offer name"><input name="offerTitle" defaultValue={o?.title} placeholder="New Year Grand Launch Offer" className="admin-input" /></Field>
           <Field label="First-month price (CAD)"><input name="offerPrice" inputMode="decimal" defaultValue={dollars(o?.price_cents)} className="admin-input" /></Field>
           <Field label="Classes included"><input name="offerSessions" type="number" min={1} defaultValue={o?.sessions ?? ""} className="admin-input" /></Field>
-          <Field label="Offer starts"><input name="offerStarts" type="date" defaultValue={o?.starts_on ?? ""} className="admin-input" /></Field>
-          <Field label="Offer ends"><input name="offerEnds" type="date" defaultValue={o?.ends_on ?? ""} className="admin-input" /></Field>
+          <Field label="Offer starts (optional)" hint="Leave empty to open the offer right away, so people registering and paying before the offer's start are covered too."><input name="offerStarts" type="date" defaultValue={o?.starts_on ?? ""} className="admin-input" /></Field>
+          <Field label="Offer ends" hint="You can extend or change this any time. The $ price covers the student's first month (their first four classes) whenever the batch starts."><input name="offerEnds" type="date" defaultValue={o?.ends_on ?? ""} className="admin-input" /></Field>
         </div>
         <details className="mt-4 rounded-xl bg-sand/60 p-3 text-sm">
           <summary className="cursor-pointer font-semibold text-plum">Older single-fee fields (only used when there are no fee plans)</summary>

@@ -9,7 +9,7 @@ export function BatchFacts({ b, className, stacked }: { b: PublicBatch; classNam
     ["Schedule", b.schedule],
     ["Who it is for", [b.audience, ages, b.level].filter(Boolean).join(" · ")],
     ["Instructor", b.instructor],
-    ["Starts", b.startConfirmed && b.startDate ? fmtLongDate(b.startDate) : "To be confirmed by email"],
+    ["Starts", b.startConfirmed && b.startDate ? fmtLongDate(b.startDate) : "Start date will be confirmed by email"],
     ["Batch runs when", `${b.minStudents} paid registrations are confirmed. If the batch cannot start, you can choose a full refund.`],
     ["Spots", b.status === "coming_soon" ? "Opening soon" : b.spotsLeft > 0 ? `${b.spotsLeft} of ${b.capacity} spots left` : "Full. Join the waiting list."],
   ].filter((r) => r[1]) as [string, string][];
@@ -58,7 +58,7 @@ export function FeeStructure({ b }: { b: PublicBatch }) {
       ) : null}
       {b.priceNote ? <p className="mt-2 text-sm text-ink/80">{b.priceNote}</p> : null}
       {f.taxNote ? <p className="mt-2 text-xs text-ink/60">{f.taxNote}</p> : null}
-      <p className="mt-2 text-xs text-ink/60">Pay by Interac e-Transfer. Registering holds your spot for {f.holdHours} hours; it is confirmed once the studio verifies your payment.</p>
+      <p className="mt-2 text-xs text-ink/60">Pay by Interac e-Transfer. The launch offer covers your first four classes, whenever the batch starts. Registering holds your spot for {f.holdHours} hours; it is confirmed once the studio verifies your payment.</p>
     </div>
   );
 }

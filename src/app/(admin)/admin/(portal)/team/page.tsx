@@ -17,7 +17,7 @@ function TeamForm({ r, services }: { r?: any; services: any[] }) {
       {r ? <input type="hidden" name="id" value={r.id} /> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name"><input name="name" required defaultValue={r?.name} className="admin-input" /></Field>
-        <Field label="Role"><input name="role" defaultValue={r?.role} placeholder="Kathak instructor" className="admin-input" /></Field>
+        <Field label="Role"><input name="role" defaultValue={r?.role} placeholder="Dance instructor" className="admin-input" /></Field>
         <Field label="Biography" wide hint="Only credentials and facts the person has confirmed."><textarea name="bio" rows={4} defaultValue={r?.bio} className="admin-input" /></Field>
         <Field label="Qualifications" wide><textarea name="qualifications" rows={2} defaultValue={r?.qualifications} className="admin-input" /></Field>
         <Field label="Specializations" wide hint="Dance styles or subjects, separated by commas."><input name="specializations" defaultValue={r?.specializations} className="admin-input" /></Field>

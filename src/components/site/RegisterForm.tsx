@@ -119,7 +119,7 @@ export function RegisterForm({ batchId, mode, levels, plans, taxPct, holdHours, 
           {mode === "enrol" ? <p className="mt-1 text-ink/70">Payment method: Interac e-Transfer. Your place is held for {holdHours} hours while we verify your payment.</p> : null}
         </div>
       ) : null}
-      <Field id="r-exp" label="Previous dance or class experience" error={f.experience} hint="For example: none, 2 years of Kathak, school performances.">
+      <Field id="r-exp" label="Previous dance or class experience" error={f.experience} hint="For example: none, 2 years of dance training, school performances.">
         <textarea id="r-exp" name="experience" rows={3} maxLength={600} className={input(!!f.experience)} />
       </Field>
       <Field id="r-notes" label="Anything else we should know? (optional)" error={f.notes}><textarea id="r-notes" name="notes" rows={2} maxLength={600} className={input(!!f.notes)} /></Field>
